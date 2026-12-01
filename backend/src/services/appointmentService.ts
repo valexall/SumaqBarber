@@ -6,6 +6,7 @@ import { HttpError } from '../utils/httpError';
 import type { BookingInput } from '../validation/schemas';
 import * as authService from './authService';
 import * as serviceService from './serviceService';
+import { invalidateDashboardCache } from './adminService';
 import { normalizePhone } from '../utils/normalize';
 
 export type PublicBookingInput = BookingInput;
@@ -105,6 +106,7 @@ export const createPublicAppointment = async (input: PublicBookingInput, authent
     priceAtBooking: service.price,
     notes: notes?.trim() || undefined,
   });
+  invalidateDashboardCache();
 
   const bookingCode = `SB-${appointment.id.slice(0, 6).toUpperCase()}`;
   const barberShopPhone = process.env.WHATSAPP_PHONE || '51987111222';
@@ -180,8 +182,11 @@ export const getAppointments = async (filters?: appointmentRepository.FindAppoin
 export const getMyAppointments = async (customerId: string) =>
   appointmentRepository.findAppointmentsByCustomer(customerId);
 
-export const cancelAppointment = async (appointmentId: string, customerId?: string) =>
-  appointmentRepository.cancelAppointment(appointmentId, customerId);
+export const cancelAppointment = async (appointmentId: string, customerId?: string) => {
+  const appointment = await appointmentRepository.cancelAppointment(appointmentId, customerId);
+  invalidateDashboardCache();
+  return appointment;
+};
 
 export const getBarberAppointments = async (
   userId: string,
@@ -220,5 +225,7 @@ export const updateAppointmentStatus = async (
   if (current.status !== status && !allowedTransitions[current.status].includes(status)) {
     throw new HttpError(409, `No se puede cambiar una cita ${current.status} a ${status}.`);
   }
-  return appointmentRepository.updateAppointmentStatus(appointmentId, userId, status, userRole, notes);
+  const updated = await appointmentRepository.updateAppointmentStatus(appointmentId, userId, status, userRole, notes);
+  invalidateDashboardCache();
+  return updated;
 };

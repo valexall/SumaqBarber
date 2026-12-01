@@ -6,6 +6,9 @@ import { barberSchema, updateBarberSchema } from '../validation/schemas';
 
 const router = Router();
 
+router.get('/bootstrap', authenticate, requireRole(['OWNER', 'ADMIN']), adminController.getBootstrap);
+router.get('/dashboard', authenticate, requireRole(['OWNER', 'ADMIN']), adminController.getDashboard);
+
 // Staff (Barbers) Management
 router.get('/barbers', authenticate, requireRole(['BARBER', 'OWNER', 'ADMIN']), adminController.getBarbers);
 router.post('/barbers', authenticate, requireRole(['OWNER', 'ADMIN']), validateBody(barberSchema), adminController.createBarber);

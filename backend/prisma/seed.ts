@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import { PrismaClient, Role } from '@prisma/client';
 import bcrypt from 'bcrypt';
 
@@ -22,7 +23,40 @@ async function main() {
     }
   }
 
-  // 2. Seed Barbers only when an explicit development password was provided.
+  // 2. Create an administrator only when explicit credentials were provided.
+  const adminEmail = process.env.SEED_ADMIN_EMAIL?.trim().toLowerCase();
+  const adminPassword = process.env.SEED_ADMIN_PASSWORD;
+  const adminFirstName = process.env.SEED_ADMIN_FIRST_NAME?.trim() || 'Sumaq';
+  const adminLastName = process.env.SEED_ADMIN_LAST_NAME?.trim() || 'Admin';
+
+  if (adminEmail || adminPassword) {
+    if (!adminEmail || !adminPassword || adminPassword.length < 12) {
+      throw new Error('SEED_ADMIN_EMAIL y SEED_ADMIN_PASSWORD (12+ caracteres) son obligatorios para crear el administrador.');
+    }
+
+    const existingAdmin = await prisma.user.findUnique({ where: { email: adminEmail } });
+    if (existingAdmin) {
+      if (existingAdmin.role !== Role.ADMIN && existingAdmin.role !== Role.OWNER) {
+        throw new Error(`El correo ${adminEmail} ya pertenece a un usuario que no es administrador. No se modificó su rol.`);
+      }
+      console.log(`  = Admin already exists: ${adminEmail}`);
+    } else {
+      await prisma.user.create({
+        data: {
+          firstName: adminFirstName,
+          lastName: adminLastName,
+          email: adminEmail,
+          password: await bcrypt.hash(adminPassword, 12),
+          role: Role.ADMIN,
+        },
+      });
+      console.log(`  + Created admin: ${adminEmail}`);
+    }
+  } else {
+    console.warn('Skipping admin user. Set SEED_ADMIN_EMAIL and SEED_ADMIN_PASSWORD (12+ characters) to create one.');
+  }
+
+  // 3. Seed Barbers only when an explicit development password was provided.
   const seedPassword = process.env.SEED_BARBER_PASSWORD;
   if (!seedPassword || seedPassword.length < 12) {
     console.warn('Skipping demo barbers. Set SEED_BARBER_PASSWORD (12+ characters) to create them.');

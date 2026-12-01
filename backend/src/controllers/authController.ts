@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import * as authService from '../services/authService';
 import { clearSessionCookie, setSessionCookie } from '../utils/sessionCookie';
+import { invalidateActiveUserCache } from '../middlewares/authMiddleware';
 
 export const register = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
@@ -41,6 +42,7 @@ export const updateMe = async (req: Request, res: Response): Promise<void> => {
   try {
     const userId = (req as any).user?.userId;
     const user = await authService.updateProfile(userId, req.body);
+    invalidateActiveUserCache(userId);
     res.status(200).json({ success: true, message: 'Perfil actualizado', data: user });
   } catch (error: any) {
     res.status(400).json({ success: false, message: error.message });

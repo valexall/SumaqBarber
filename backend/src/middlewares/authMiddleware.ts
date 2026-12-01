@@ -7,11 +7,20 @@ import prisma from '../config/prisma';
 export interface AuthPayload {
   userId: string;
   role: string;
+  email?: string;
+  firstName?: string;
+  lastName?: string;
+  phone?: string | null;
+  createdAt?: Date;
 }
 
 export interface AuthenticatedRequest extends Request {
   user?: AuthPayload;
 }
+
+const ACTIVE_USER_CACHE_TTL_MS = 5 * 60 * 1000;
+const activeUserCache = new Map<string, { user: AuthPayload; expiresAt: number }>();
+const activeUserLookups = new Map<string, Promise<AuthPayload>>();
 
 const getCookie = (req: Request, name: string): string | undefined => {
   const raw = req.headers.cookie;
@@ -31,17 +40,84 @@ const getToken = (req: Request): string | undefined => {
 
 const verifyToken = (token: string): AuthPayload => jwt.verify(token, JWT_SECRET) as AuthPayload;
 
+const cacheActiveUser = (user: {
+  id: string;
+  role: string;
+  email: string;
+  firstName: string;
+  lastName: string;
+  phone: string | null;
+  createdAt: Date;
+}): AuthPayload => {
+  const activeUser = {
+    userId: user.id,
+    role: user.role,
+    email: user.email,
+    firstName: user.firstName,
+    lastName: user.lastName,
+    phone: user.phone,
+    createdAt: user.createdAt,
+  };
+  activeUserCache.set(user.id, {
+    user: activeUser,
+    expiresAt: Date.now() + ACTIVE_USER_CACHE_TTL_MS,
+  });
+  return activeUser;
+};
+
+export const warmActiveStaffCache = async (): Promise<void> => {
+  const staff = await prisma.user.findMany({
+    where: { role: { in: ['BARBER', 'OWNER', 'ADMIN'] }, isActive: true },
+    select: {
+      id: true,
+      role: true,
+      email: true,
+      firstName: true,
+      lastName: true,
+      phone: true,
+      createdAt: true,
+    },
+  });
+  staff.forEach(cacheActiveUser);
+};
+
+export const invalidateActiveUserCache = (userId: string): void => {
+  activeUserCache.delete(userId);
+  activeUserLookups.delete(userId);
+};
+
 const resolveActiveUser = async (token: string): Promise<AuthPayload> => {
   const payload = verifyToken(token);
   if (!payload.userId) throw new Error('Invalid token payload');
 
-  const user = await prisma.user.findFirst({
-    where: { id: payload.userId, isActive: true },
-    select: { id: true, role: true },
-  });
-  if (!user) throw new Error('Inactive or missing user');
+  const cached = activeUserCache.get(payload.userId);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.user;
+  }
 
-  return { userId: user.id, role: user.role };
+  const pendingLookup = activeUserLookups.get(payload.userId);
+  if (pendingLookup) return pendingLookup;
+
+  const lookup = prisma.user.findFirst({
+    where: { id: payload.userId, isActive: true },
+    select: {
+      id: true,
+      role: true,
+      email: true,
+      firstName: true,
+      lastName: true,
+      phone: true,
+      createdAt: true,
+    },
+  }).then((user) => {
+    if (!user) throw new Error('Inactive or missing user');
+    return cacheActiveUser(user);
+  }).finally(() => {
+    activeUserLookups.delete(payload.userId);
+  });
+
+  activeUserLookups.set(payload.userId, lookup);
+  return lookup;
 };
 
 export const authenticate = async (req: Request, res: Response, next: NextFunction): Promise<void> => {

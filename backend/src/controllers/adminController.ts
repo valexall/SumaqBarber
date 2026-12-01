@@ -1,5 +1,34 @@
 import { Request, Response } from 'express';
 import * as adminService from '../services/adminService';
+import { AuthenticatedRequest } from '../middlewares/authMiddleware';
+
+export const getDashboard = async (_req: Request, res: Response): Promise<void> => {
+  try {
+    const data = await adminService.getDashboardData();
+    res.status(200).json({ success: true, data });
+  } catch (error: any) {
+    res.status(500).json({ success: false, message: error.message || 'Error al obtener el resumen administrativo.' });
+  }
+};
+
+export const getBootstrap = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const sessionUser = (req as AuthenticatedRequest).user!;
+    const user = {
+      id: sessionUser.userId,
+      email: sessionUser.email,
+      firstName: sessionUser.firstName,
+      lastName: sessionUser.lastName,
+      phone: sessionUser.phone,
+      role: sessionUser.role,
+      createdAt: sessionUser.createdAt,
+    };
+    const dashboard = await adminService.getDashboardData();
+    res.status(200).json({ success: true, data: { user, dashboard } });
+  } catch (error: any) {
+    res.status(500).json({ success: false, message: error.message || 'Error al iniciar el panel administrativo.' });
+  }
+};
 
 export const getBarbers = async (req: Request, res: Response): Promise<void> => {
   try {

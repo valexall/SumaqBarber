@@ -2,6 +2,9 @@ import prisma from '../config/prisma';
 import { Role } from '@prisma/client';
 import bcrypt from 'bcrypt';
 import { normalizePhone } from '../utils/normalize';
+import * as appointmentRepository from '../repositories/appointmentRepository';
+import * as serviceService from './serviceService';
+import { invalidateActiveUserCache } from '../middlewares/authMiddleware';
 
 export interface CreateBarberInput {
   firstName: string;
@@ -12,6 +15,22 @@ export interface CreateBarberInput {
   bio?: string;
   experience?: number;
 }
+
+type DashboardData = {
+  appointments: any[];
+  barbers: any[];
+  customers: any[];
+  services: any[];
+};
+
+const DASHBOARD_CACHE_TTL_MS = 5 * 60 * 1000;
+let dashboardCache: { data: DashboardData; expiresAt: number } | null = null;
+let dashboardLookup: Promise<DashboardData> | null = null;
+
+export const invalidateDashboardCache = (): void => {
+  dashboardCache = null;
+  dashboardLookup = null;
+};
 
 export const listBarbers = async () => {
   const barbers = await prisma.user.findMany({
@@ -95,6 +114,7 @@ export const createBarber = async (input: CreateBarberInput) => {
     },
   });
 
+  invalidateDashboardCache();
   return newUser;
 };
 
@@ -151,6 +171,7 @@ export const updateBarber = async (id: string, input: Partial<CreateBarberInput>
     },
   });
 
+  invalidateDashboardCache();
   return updated;
 };
 
@@ -165,56 +186,90 @@ export const deleteBarber = async (id: string) => {
   }
 
   await prisma.user.update({ where: { id }, data: { isActive: false } });
+  invalidateActiveUserCache(id);
+  invalidateDashboardCache();
   return { success: true, message: 'Barbero desactivado; su historial se conservó.' };
 };
 
 export const listCustomers = async () => {
-  const customers = await prisma.user.findMany({
-    where: { role: Role.CUSTOMER },
-    select: {
-      id: true,
-      firstName: true,
-      lastName: true,
-      email: true,
-      phone: true,
-      createdAt: true,
-      appointmentsAsCustomer: {
-        select: {
-          id: true,
-          date: true,
-          status: true,
-          priceAtBooking: true,
-          service: {
-            select: { name: true },
-          },
+  const [customers, completed, canceled] = await Promise.all([
+    prisma.user.findMany({
+      where: { role: Role.CUSTOMER },
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        email: true,
+        phone: true,
+        createdAt: true,
+        _count: { select: { appointmentsAsCustomer: true } },
+        appointmentsAsCustomer: {
+          select: { date: true },
+          orderBy: { date: 'desc' },
+          take: 1,
         },
-        orderBy: { date: 'desc' },
       },
-    },
-    orderBy: { createdAt: 'desc' },
+      orderBy: { createdAt: 'desc' },
+    }),
+    prisma.appointment.groupBy({
+      by: ['customerId'],
+      where: { status: 'COMPLETED' },
+      _count: { _all: true },
+      _sum: { priceAtBooking: true },
+    }),
+    prisma.appointment.groupBy({
+      by: ['customerId'],
+      where: { status: 'CANCELED' },
+      _count: { _all: true },
+    }),
+  ]);
+
+  const completedByCustomer = new Map(
+    completed.map((item) => [
+      item.customerId,
+      {
+        count: item._count._all,
+        totalSpent: Number(item._sum.priceAtBooking || 0),
+      },
+    ])
+  );
+  const canceledByCustomer = new Map(
+    canceled.map((item) => [item.customerId, item._count._all])
+  );
+
+  return customers.map((customer) => ({
+    id: customer.id,
+    firstName: customer.firstName,
+    lastName: customer.lastName,
+    email: customer.email,
+    phone: customer.phone,
+    totalAppointments: customer._count.appointmentsAsCustomer,
+    completedAppointments: completedByCustomer.get(customer.id)?.count || 0,
+    canceledAppointments: canceledByCustomer.get(customer.id) || 0,
+    totalSpent: completedByCustomer.get(customer.id)?.totalSpent || 0,
+    lastAppointment: customer.appointmentsAsCustomer[0]?.date || null,
+    createdAt: customer.createdAt,
+  }));
+};
+
+export const getDashboardData = async () => {
+  if (dashboardCache && dashboardCache.expiresAt > Date.now()) {
+    return dashboardCache.data;
+  }
+  if (dashboardLookup) return dashboardLookup;
+
+  dashboardLookup = Promise.all([
+    appointmentRepository.findAppointments({ limit: 50, page: 1 }),
+    listBarbers(),
+    listCustomers(),
+    serviceService.getServices(),
+  ]).then(([appointments, barbers, customers, services]) => {
+    const data = { appointments, barbers, customers, services };
+    dashboardCache = { data, expiresAt: Date.now() + DASHBOARD_CACHE_TTL_MS };
+    return data;
+  }).finally(() => {
+    dashboardLookup = null;
   });
 
-  return customers.map((c) => {
-    const totalAppointments = c.appointmentsAsCustomer.length;
-    const completedAppointments = c.appointmentsAsCustomer.filter((a) => a.status === 'COMPLETED').length;
-    const canceledAppointments = c.appointmentsAsCustomer.filter((a) => a.status === 'CANCELED').length;
-    const totalSpent = c.appointmentsAsCustomer
-      .filter((a) => a.status === 'COMPLETED')
-      .reduce((sum, a) => sum + Number(a.priceAtBooking), 0);
-    const lastAppointment = c.appointmentsAsCustomer[0]?.date || null;
-
-    return {
-      id: c.id,
-      firstName: c.firstName,
-      lastName: c.lastName,
-      email: c.email,
-      phone: c.phone,
-      totalAppointments,
-      completedAppointments,
-      canceledAppointments,
-      totalSpent,
-      lastAppointment,
-      createdAt: c.createdAt,
-    };
-  });
+  return dashboardLookup;
 };
