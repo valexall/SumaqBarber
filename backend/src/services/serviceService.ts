@@ -7,6 +7,11 @@ let cachedBarbers: any[] | null = null;
 let lastBarbersFetch = 0;
 const CACHE_TTL_MS = 60 * 1000; // 1 minute in-memory cache
 
+export const invalidateBarbersCache = (): void => {
+  cachedBarbers = null;
+  lastBarbersFetch = 0;
+};
+
 export const getServices = async () => {
   const now = Date.now();
   if (cachedServices && now - lastServicesFetch < CACHE_TTL_MS) {

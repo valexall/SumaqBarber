@@ -30,6 +30,8 @@ let dashboardLookup: Promise<DashboardData> | null = null;
 export const invalidateDashboardCache = (): void => {
   dashboardCache = null;
   dashboardLookup = null;
+  summaryCache = null;
+  summaryRevision += 1;
 };
 
 export const listBarbers = async () => {
@@ -73,7 +75,8 @@ export const listBarbers = async () => {
 };
 
 export const createBarber = async (input: CreateBarberInput) => {
-  const existingEmail = await prisma.user.findUnique({ where: { email: input.email } });
+  const normalizedEmail = input.email.trim().toLowerCase();
+  const existingEmail = await prisma.user.findUnique({ where: { email: normalizedEmail } });
   if (existingEmail) {
     throw new Error('Ya existe un usuario registrado con este correo electrónico.');
   }
@@ -91,14 +94,14 @@ export const createBarber = async (input: CreateBarberInput) => {
     data: {
       firstName: input.firstName.trim(),
       lastName: input.lastName.trim(),
-      email: input.email.trim().toLowerCase(),
+      email: normalizedEmail,
       phone: input.phone ? normalizePhone(input.phone) : null,
       password: hashedPassword,
       role: Role.BARBER,
       barberProfile: {
         create: {
           bio: input.bio?.trim() || 'Master Barber Sumaq',
-          experience: Number(input.experience) || 1,
+          experience: Number(input.experience ?? 1),
         },
       },
     },
@@ -115,6 +118,7 @@ export const createBarber = async (input: CreateBarberInput) => {
   });
 
   invalidateDashboardCache();
+  serviceService.invalidateBarbersCache();
   return newUser;
 };
 
@@ -142,7 +146,7 @@ export const updateBarber = async (id: string, input: Partial<CreateBarberInput>
       ...(input.firstName ? { firstName: input.firstName.trim() } : {}),
       ...(input.lastName ? { lastName: input.lastName.trim() } : {}),
       ...(normalizedEmail ? { email: normalizedEmail } : {}),
-      ...(normalizedPhone ? { phone: normalizedPhone } : {}),
+      ...(input.phone !== undefined ? { phone: normalizedPhone || null } : {}),
       ...(input.password ? { password: await bcrypt.hash(input.password, 12) } : {}),
       ...(input.bio !== undefined || input.experience !== undefined
         ? {
@@ -172,6 +176,7 @@ export const updateBarber = async (id: string, input: Partial<CreateBarberInput>
   });
 
   invalidateDashboardCache();
+  serviceService.invalidateBarbersCache();
   return updated;
 };
 
@@ -188,6 +193,7 @@ export const deleteBarber = async (id: string) => {
   await prisma.user.update({ where: { id }, data: { isActive: false } });
   invalidateActiveUserCache(id);
   invalidateDashboardCache();
+  serviceService.invalidateBarbersCache();
   return { success: true, message: 'Barbero desactivado; su historial se conservó.' };
 };
 
@@ -258,18 +264,70 @@ export const getDashboardData = async () => {
   }
   if (dashboardLookup) return dashboardLookup;
 
-  dashboardLookup = Promise.all([
+  const lookup = Promise.all([
     appointmentRepository.findAppointments({ limit: 50, page: 1 }),
     listBarbers(),
     listCustomers(),
     serviceService.getServices(),
   ]).then(([appointments, barbers, customers, services]) => {
     const data = { appointments, barbers, customers, services };
-    dashboardCache = { data, expiresAt: Date.now() + DASHBOARD_CACHE_TTL_MS };
+    if (dashboardLookup === lookup) dashboardCache = { data, expiresAt: Date.now() + DASHBOARD_CACHE_TTL_MS };
     return data;
   }).finally(() => {
-    dashboardLookup = null;
+    if (dashboardLookup === lookup) dashboardLookup = null;
   });
 
-  return dashboardLookup;
+  dashboardLookup = lookup;
+  return lookup;
+};
+
+const limaDate = (date: Date) => new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'America/Lima', year: 'numeric', month: '2-digit', day: '2-digit',
+}).format(date);
+
+async function loadSummary() {
+  const now = new Date();
+  const today = limaDate(now);
+  const todayStart = new Date(`${today}T00:00:00-05:00`);
+  const weekStart = new Date(todayStart.getTime() - 6 * 86400000);
+  const end = new Date(todayStart.getTime() + 86400000);
+  const [grouped, customers, upcoming, team, dailyRevenue] = await Promise.all([
+    prisma.appointment.groupBy({ by: ['status'], _count: { _all: true }, _sum: { priceAtBooking: true } }),
+    prisma.user.count({ where: { role: Role.CUSTOMER, isActive: true } }),
+    prisma.appointment.findMany({
+      where: { date: { gte: now }, status: { in: ['PENDING', 'CONFIRMED'] } },
+      orderBy: [{ date: 'asc' }, { id: 'asc' }], take: 6,
+      select: { id: true, date: true, status: true, service: { select: { name: true } }, barber: { select: { firstName: true, lastName: true } }, customer: { select: { firstName: true, lastName: true } } },
+    }),
+    prisma.user.findMany({ where: { role: Role.BARBER, isActive: true }, take: 5, orderBy: { firstName: 'asc' }, select: { id: true, firstName: true, lastName: true, _count: { select: { appointmentsAsBarber: true } } } }),
+    prisma.$queryRaw<{ day: string; revenue: number }[]>`SELECT to_char("date" AT TIME ZONE 'America/Lima', 'YYYY-MM-DD') AS day, SUM("priceAtBooking")::float8 AS revenue FROM "Appointment" WHERE status = 'COMPLETED' AND "date" >= ${weekStart} AND "date" < ${end} GROUP BY 1 ORDER BY 1`,
+  ]);
+  const completed = grouped.find((item) => item.status === 'COMPLETED');
+  const amounts = new Map(dailyRevenue.map((item) => [item.day, item.revenue]));
+  return {
+    appointments: grouped.reduce((sum, item) => sum + item._count._all, 0),
+    pending: grouped.find((item) => item.status === 'PENDING')?._count._all || 0,
+    revenue: Number(completed?._sum.priceAtBooking || 0),
+    customers,
+    upcoming,
+    team: team.map(({ _count, ...barber }) => ({ ...barber, totalAppointments: _count.appointmentsAsBarber })),
+    dailyRevenue: Array.from({ length: 7 }, (_, index) => {
+      const day = limaDate(new Date(weekStart.getTime() + index * 86400000));
+      return { day, revenue: amounts.get(day) || 0 };
+    }),
+  };
+}
+
+let summaryCache: { promise: ReturnType<typeof loadSummary>; expiresAt: number } | null = null;
+let summaryRevision = 0;
+
+export const getDashboardSummary = () => {
+  if (summaryCache && summaryCache.expiresAt > Date.now()) return summaryCache.promise;
+  const revision = summaryRevision;
+  const promise = loadSummary().catch((error) => {
+    if (revision === summaryRevision && summaryCache?.promise === promise) summaryCache = null;
+    throw error;
+  });
+  summaryCache = { promise, expiresAt: Date.now() + 10000 };
+  return promise;
 };

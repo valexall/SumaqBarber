@@ -36,7 +36,7 @@ export function BookingSuccessView({
           <strong>Paso final: Confirma por WhatsApp</strong>
         </div>
         <p>
-          Para evitar reservas falsas y apartar tu sillón, por favor confirma tu cita en los próximos <strong>15 minutos</strong>.
+          Tu cita está pendiente de confirmación. Contacta con nuestro equipo mediante WhatsApp.
         </p>
         {successData.whatsappUrl && (
           <a
@@ -63,7 +63,7 @@ export function BookingSuccessView({
         <div className="booking-summary-row">
           <span className="summary-label">Precio</span>
           <span className="summary-value summary-price">
-            S/ {successData.appointment?.service?.price || selectedService?.price}
+            S/ {successData.appointment?.priceAtBooking ?? selectedService?.price}
           </span>
         </div>
         <div className="booking-summary-row">
@@ -73,6 +73,7 @@ export function BookingSuccessView({
               weekday: 'short',
               day: 'numeric',
               month: 'short',
+              timeZone: 'America/Lima',
             })}{' '}
             - {time} hrs
           </span>
@@ -98,7 +99,7 @@ export function BookingSuccessView({
         className="booking-secondary-btn"
         onClick={onRequestClose}
       >
-        Listo, cerrar ventana <ArrowRight size={15} />
+        Volver al inicio <ArrowRight size={15} />
       </button>
     </div>
   )

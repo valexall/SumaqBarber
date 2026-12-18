@@ -30,7 +30,7 @@ export const getAvailability = async (req: Request, res: Response): Promise<void
       serviceId: string;
       barberId?: string;
     });
-    res.setHeader('Cache-Control', 'private, max-age=15');
+    res.setHeader('Cache-Control', 'private, no-store');
     res.status(200).json({ success: true, data: availability });
   } catch (error: any) {
     console.error('Error fetching appointment availability:', error.message);
@@ -43,7 +43,7 @@ export const getAvailability = async (req: Request, res: Response): Promise<void
 
 export const getAppointments = async (req: Request, res: Response): Promise<void> => {
   try {
-    const { startDate, endDate, limit, page, barberId, status } = req.query;
+    const { startDate, endDate, limit, page, barberId, customerId, status, order } = req.query;
 
     const appointments = await appointmentService.getAppointments({
       startDate: startDate ? String(startDate) : undefined,
@@ -51,6 +51,8 @@ export const getAppointments = async (req: Request, res: Response): Promise<void
       limit: limit ? Number(limit) : 50,
       page: page ? Number(page) : 1,
       barberId: barberId ? String(barberId) : undefined,
+      customerId: customerId ? String(customerId) : undefined,
+      order: order === 'asc' ? 'asc' : 'desc',
       status: status ? String(status) : undefined,
     });
 

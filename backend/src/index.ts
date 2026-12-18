@@ -8,7 +8,7 @@ const startServer = async () => {
   try {
     await prisma.$connect();
     await Promise.all([
-      adminService.getDashboardData(),
+      adminService.getDashboardSummary(),
       warmActiveStaffCache(),
     ]);
 

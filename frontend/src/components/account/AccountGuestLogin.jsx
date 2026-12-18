@@ -14,8 +14,7 @@ import { loginUser } from '../../services/api'
 
 export function AccountGuestLogin({
   onLogin,
-  onOpenBooking,
-  onRequestClose
+  onOpenBooking
 }) {
   const [loginCredential, setLoginCredential] = useState('')
   const [loginPassword, setLoginPassword] = useState('')
@@ -43,9 +42,7 @@ export function AccountGuestLogin({
 
       if (res.user) {
         setSuccessMsg('¡Bienvenido de nuevo!')
-        setTimeout(() => {
-          onLogin?.(res.user)
-        }, 300)
+        onLogin?.(res.user)
       } else {
         throw new Error('Respuesta de autenticación incompleta')
       }
@@ -142,7 +139,6 @@ export function AccountGuestLogin({
           type="button"
           className="account-book-btn"
           onClick={() => {
-            onRequestClose()
             onOpenBooking?.()
           }}
         >

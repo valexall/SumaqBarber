@@ -54,7 +54,7 @@ export const barberSchema = z.object({
   experience: z.coerce.number().int().min(0).max(80).optional(),
 }).strict();
 
-export const updateBarberSchema = barberSchema.partial().refine(
+export const updateBarberSchema = barberSchema.partial().extend({ phone: phone.or(z.literal('')).optional() }).refine(
   (value) => Object.keys(value).length > 0,
   'No hay cambios para guardar.'
 );

@@ -1,4 +1,4 @@
-import { AppointmentStatus, Role } from '@prisma/client';
+import { AppointmentStatus, Prisma, Role } from '@prisma/client';
 import bcrypt from 'bcrypt';
 import prisma from '../config/prisma';
 import * as appointmentRepository from '../repositories/appointmentRepository';
@@ -56,23 +56,17 @@ export const createPublicAppointment = async (input: PublicBookingInput, authent
     const conflict = await appointmentRepository.findConflictingAppointment(input.barberId, appointmentDate, service.duration);
     if (!conflict) targetBarberId = input.barberId;
   } else {
-    for (const barber of barbers) {
-      const conflict = await appointmentRepository.findConflictingAppointment(barber.id, appointmentDate, service.duration);
-      if (!conflict) {
-        targetBarberId = barber.id;
-        break;
-      }
-    }
+    const occupied = await appointmentRepository.findOccupiedBarberIds(barbers.map((barber) => barber.id), appointmentDate, service.duration);
+    targetBarberId = barbers.find((barber) => !occupied.has(barber.id))?.id;
   }
   if (!targetBarberId) throw new HttpError(409, 'No hay disponibilidad para ese horario. Elige otra hora.');
 
   const cleanPhone = normalizePhone(customerPhone);
   const cleanEmail = customerEmail?.trim().toLowerCase();
-  let customer;
-  let sessionToken: string | undefined;
+  let customer = authenticatedUserId ? await prisma.user.findUnique({ where: { id: authenticatedUserId } }) : null;
+  let newCustomer: Prisma.UserCreateInput | undefined;
 
   if (authenticatedUserId) {
-    customer = await prisma.user.findUnique({ where: { id: authenticatedUserId } });
     if (!customer) throw new HttpError(401, 'La sesión no corresponde a un usuario válido.');
   } else {
     if (!cleanEmail || !password) {
@@ -84,21 +78,19 @@ export const createPublicAppointment = async (input: PublicBookingInput, authent
     if (existing) throw new HttpError(409, 'Ya existe una cuenta con ese correo o teléfono. Inicia sesión para reservar.');
 
     const nameParts = customerName.trim().split(/\s+/);
-    customer = await prisma.user.create({
-      data: {
-        firstName: nameParts[0],
-        lastName: nameParts.slice(1).join(' ') || 'Cliente',
-        phone: cleanPhone,
-        email: cleanEmail,
-        password: await bcrypt.hash(password, 12),
-        role: Role.CUSTOMER,
-      },
-    });
-    sessionToken = authService.generateToken(customer.id, customer.role);
+    newCustomer = {
+      firstName: nameParts[0],
+      lastName: nameParts.slice(1).join(' ') || 'Cliente',
+      phone: cleanPhone,
+      email: cleanEmail,
+      password: await bcrypt.hash(password, 12),
+      role: Role.CUSTOMER,
+    };
   }
 
-  const appointment = await appointmentRepository.createAppointmentWithTransaction({
-    customerId: customer.id,
+  const bookingCustomer = customer ? { customerId: customer.id } : { newCustomer: newCustomer! };
+  const result = await appointmentRepository.createAppointmentWithTransaction({
+    ...bookingCustomer,
     barberId: targetBarberId,
     serviceId,
     date: appointmentDate,
@@ -106,6 +98,10 @@ export const createPublicAppointment = async (input: PublicBookingInput, authent
     priceAtBooking: service.price,
     notes: notes?.trim() || undefined,
   });
+  customer = customer ?? result.customer;
+  if (!customer) throw new HttpError(500, 'No se pudo obtener el cliente de la reserva.');
+  const appointment = result.appointment;
+  const sessionToken = result.customer ? authService.generateToken(result.customer.id, result.customer.role) : undefined;
   invalidateDashboardCache();
 
   const bookingCode = `SB-${appointment.id.slice(0, 6).toUpperCase()}`;
@@ -152,6 +148,12 @@ export const getAvailability = async (query: {
 
   const barberIds = requestedBarbers.map((barber) => barber.id);
   const appointments = await appointmentRepository.findAppointmentsForAvailability(start, barberIds);
+  const appointmentsByBarber = new Map<string, typeof appointments>();
+  for (const appointment of appointments) {
+    const existing = appointmentsByBarber.get(appointment.barberId);
+    if (existing) existing.push(appointment);
+    else appointmentsByBarber.set(appointment.barberId, [appointment]);
+  }
   const now = Date.now();
   const slots = [];
 
@@ -159,8 +161,7 @@ export const getAvailability = async (query: {
     const slotStart = getLimaSlot(query.date, minutes);
     const slotEnd = new Date(slotStart.getTime() + service.duration * 60 * 1000);
     const availableBarberIds = barberIds.filter((barberId) =>
-      !appointments.some((appointment) =>
-        appointment.barberId === barberId &&
+      !appointmentsByBarber.get(barberId)?.some((appointment) =>
         appointment.date < slotEnd &&
         appointment.endAt > slotStart
       )

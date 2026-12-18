@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from 'react'
+import { useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense } from 'react'
 import {
   fetchBarberAppointments,
   fetchBarberStats,
@@ -9,18 +9,19 @@ import { BarberToolbar } from './BarberToolbar'
 import { BarberKpiGrid } from './BarberKpiGrid'
 import { BarberAppointmentsFeed } from './BarberAppointmentsFeed'
 import { BarberCancelModal } from './BarberCancelModal'
-import { BarbersManagementTab } from '../admin/BarbersManagementTab'
-import { CustomersManagementTab } from '../admin/CustomersManagementTab'
+const BarbersManagementTab = lazy(() => import('../admin/BarbersManagementTab').then((module) => ({ default: module.BarbersManagementTab })))
+const CustomersManagementTab = lazy(() => import('../admin/CustomersManagementTab').then((module) => ({ default: module.CustomersManagementTab })))
 import './BarberDashboard.css'
 
-const getTodayStr = () => new Date().toLocaleDateString('en-CA')
+const toLocalDateString = (date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima', year: 'numeric', month: '2-digit', day: '2-digit' }).format(date)
+
+const getTodayStr = () => toLocalDateString(new Date())
 const getTomorrowStr = () => {
-  const d = new Date()
-  d.setDate(d.getDate() + 1)
-  return d.toLocaleDateString('en-CA')
+  const d = new Date(Date.now() + 86400000)
+  return toLocalDateString(d)
 }
 
-export function BarberDashboard({ currentUser, onLogout, onBackToSite }) {
+export function BarberDashboard({ currentUser, onLogout, onBackToSite, adminPortalUrl }) {
   const [activeSection, setActiveSection] = useState('AGENDA')
   const [todayStr] = useState(getTodayStr)
   const [tomorrowStr] = useState(getTomorrowStr)
@@ -51,13 +52,20 @@ export function BarberDashboard({ currentUser, onLogout, onBackToSite }) {
   const [cancelModalItem, setCancelModalItem] = useState(null)
   const [cancelReason, setCancelReason] = useState('')
   const [isCanceling, setIsCanceling] = useState(false)
+  const requestVersion = useRef(0)
+  const inFlight = useRef(null)
+  const toastTimer = useRef(null)
+  const currentDate = useRef(selectedDate)
+  const canManageHere = ['OWNER', 'ADMIN'].includes(currentUser?.role) && !adminPortalUrl
 
   const showToast = useCallback((message, type = 'success') => {
     setToast({ message, type })
-    setTimeout(() => {
+    clearTimeout(toastTimer.current)
+    toastTimer.current = setTimeout(() => {
       setToast(null)
     }, 3500)
   }, [])
+  useEffect(() => () => clearTimeout(toastTimer.current), [])
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -67,7 +75,10 @@ export function BarberDashboard({ currentUser, onLogout, onBackToSite }) {
   }, [])
 
   const loadData = useCallback(
-    async (dateParam = selectedDate, isSilent = false) => {
+    async (dateParam, isSilent = false, afterMutation = false) => {
+      if (!afterMutation && inFlight.current?.date === dateParam) return
+      const version = ++requestVersion.current
+      inFlight.current = { date: dateParam, version }
       if (!isSilent) setIsLoading(true)
       setIsRefreshing(true)
 
@@ -76,33 +87,43 @@ export function BarberDashboard({ currentUser, onLogout, onBackToSite }) {
           fetchBarberAppointments({ date: dateParam }),
           fetchBarberStats(dateParam),
         ])
+        if (version !== requestVersion.current || currentDate.current !== dateParam) return
         setAppointments(appData || [])
         if (statsData) setStats(statsData)
       } catch (err) {
-        showToast(err.message || 'Error al sincronizar citas', 'error')
+        if (version === requestVersion.current) showToast(err.message || 'Error al sincronizar citas', 'error')
       } finally {
-        setIsLoading(false)
-        setIsRefreshing(false)
+        if (version === requestVersion.current) {
+          inFlight.current = null
+          setIsLoading(false)
+          setIsRefreshing(false)
+        }
       }
     },
-    [selectedDate, showToast]
+    [showToast]
   )
 
   useEffect(() => {
+    if (activeSection !== 'AGENDA') return
     const timer = setTimeout(() => {
       loadData(selectedDate)
     }, 0)
-    return () => clearTimeout(timer)
-  }, [loadData, selectedDate])
+    const refresh = () => { if (!document.hidden) loadData(selectedDate, true) }
+    const interval = setInterval(refresh, 30000)
+    document.addEventListener('visibilitychange', refresh)
+    return () => { clearTimeout(timer); clearInterval(interval); document.removeEventListener('visibilitychange', refresh); requestVersion.current += 1; inFlight.current = null }
+  }, [loadData, selectedDate, activeSection])
 
   const handleRefresh = () => {
     loadData(selectedDate, true)
-    showToast('Agenda sincronizada en tiempo real', 'info')
   }
 
   const handleSelectDate = (dateVal) => {
+    if (dateVal === selectedDate) return
+    currentDate.current = dateVal
+    setAppointments([])
+    setIsLoading(true)
     setSelectedDate(dateVal)
-    loadData(dateVal)
   }
 
   const handleStatusChange = async (appointmentId, newStatus) => {
@@ -112,7 +133,7 @@ export function BarberDashboard({ currentUser, onLogout, onBackToSite }) {
       setAppointments((prev) =>
         prev.map((a) => (a.id === appointmentId ? { ...a, status: newStatus } : a))
       )
-      loadData(selectedDate, true)
+      loadData(currentDate.current, true, true)
       const label =
         newStatus === 'CONFIRMED'
           ? 'Cita confirmada'
@@ -141,7 +162,7 @@ export function BarberDashboard({ currentUser, onLogout, onBackToSite }) {
           a.id === cancelModalItem.id ? { ...a, status: 'CANCELED' } : a
         )
       )
-      loadData(selectedDate, true)
+      loadData(currentDate.current, true, true)
       showToast('Cita cancelada correctamente', 'info')
       setCancelModalItem(null)
       setCancelReason('')
@@ -187,10 +208,14 @@ export function BarberDashboard({ currentUser, onLogout, onBackToSite }) {
     const timeFormatted = new Date(app.date).toLocaleTimeString('es-PE', {
       hour: '2-digit',
       minute: '2-digit',
+      timeZone: 'America/Lima',
     })
-    const text = `¡Hola ${app.customer.firstName}! 👋 Te saluda tu barbero de Sumaq Barber. Te confirmo tu cita de ${app.service?.name} para hoy a las ${timeFormatted} hrs.`
+    const dateFormatted = new Date(app.date).toLocaleDateString('es-PE', { dateStyle: 'long', timeZone: 'America/Lima' })
+    const text = `¡Hola ${app.customer.firstName}! Te saluda tu barbero de Sumaq Barber. Te confirmo tu cita de ${app.service?.name} para el ${dateFormatted} a las ${timeFormatted}.`
     return `https://wa.me/${targetPhone}?text=${encodeURIComponent(text)}`
   }
+
+  const nextAppointment = appointments.find((appointment) => ['PENDING', 'CONFIRMED'].includes(appointment.status) && new Date(appointment.date).getTime() >= currentTimeMs)
 
   return (
     <div className="barber-os-root">
@@ -211,19 +236,23 @@ export function BarberDashboard({ currentUser, onLogout, onBackToSite }) {
         onBackToSite={onBackToSite}
         activeSection={activeSection}
         setActiveSection={setActiveSection}
+        adminPortalUrl={adminPortalUrl}
+        canManageHere={canManageHere}
       />
 
       <main className="barber-os-content">
-        {activeSection === 'BARBERS' && (
-          <BarbersManagementTab showToast={showToast} currentUser={currentUser} />
+        {canManageHere && activeSection === 'BARBERS' && (
+          <Suspense fallback={<p>Cargando equipo…</p>}><BarbersManagementTab showToast={showToast} currentUser={currentUser} /></Suspense>
         )}
 
-        {activeSection === 'CUSTOMERS' && (
-          <CustomersManagementTab showToast={showToast} />
+        {canManageHere && activeSection === 'CUSTOMERS' && (
+          <Suspense fallback={<p>Cargando clientes…</p>}><CustomersManagementTab showToast={showToast} /></Suspense>
         )}
 
         {activeSection === 'AGENDA' && (
           <>
+            <div className="barber-page-heading"><h1>Mi agenda.</h1><p>Organiza tu jornada y atiende tus próximas citas.</p></div>
+            {nextAppointment && <div className="barber-next"><div><span>Próxima cita</span><strong>{nextAppointment.customer?.firstName} {nextAppointment.customer?.lastName}</strong><small>{nextAppointment.service?.name}</small></div><b>{new Date(nextAppointment.date).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Lima' })}</b></div>}
             <BarberToolbar
               selectedDate={selectedDate}
               todayStr={todayStr}

@@ -1,45 +1,57 @@
 const API_BASE_URL = import.meta.env.VITE_API_URL || '/api/v1'
 const DEFAULT_TIMEOUT_MS = 8000
 
-async function apiRequest(endpoint, options = {}) {
-  const { timeout = DEFAULT_TIMEOUT_MS, headers = {}, ...fetchOptions } = options
+async function requestJson(endpoint, options = {}) {
+  const { timeout = DEFAULT_TIMEOUT_MS, headers = {}, signal, ...fetchOptions } = options
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeout)
+  const abort = () => controller.abort()
+  if (signal?.aborted) abort()
+  else signal?.addEventListener('abort', abort, { once: true })
 
   try {
     const requestHeaders = { ...headers }
     if (fetchOptions.body && !requestHeaders['Content-Type']) {
       requestHeaders['Content-Type'] = 'application/json'
     }
-    return await fetch(`${API_BASE_URL}${endpoint}`, {
+    const response = await fetch(`${API_BASE_URL}${endpoint}`, {
       ...fetchOptions,
       credentials: 'include',
       headers: requestHeaders,
       signal: controller.signal,
     })
+    const payload = response.status === 204 ? null : await response.json().catch((error) => {
+      if (error.name === 'AbortError') throw error
+      return null
+    })
+    if (!response.ok) {
+      if (response.status === 401) window.dispatchEvent(new Event('sumaq:session-expired'))
+      const error = new Error(payload?.message || `La solicitud falló (${response.status}).`)
+      error.status = response.status
+      throw error
+    }
+    return payload
   } catch (error) {
-    if (error.name === 'AbortError') {
+    if (error.name === 'AbortError' && !signal?.aborted) {
       throw new Error('La solicitud tardó demasiado. Verifica tu conexión e intenta nuevamente.', { cause: error })
     }
     throw error
   } finally {
     clearTimeout(timer)
+    signal?.removeEventListener('abort', abort)
   }
 }
 
-async function requestJson(endpoint, options) {
-  const response = await apiRequest(endpoint, options)
-  const payload = response.status === 204 ? null : await response.json().catch(() => null)
-  if (!response.ok) {
-    if (response.status === 401) window.dispatchEvent(new Event('sumaq:session-expired'))
-    throw new Error(payload?.message || `La solicitud falló (${response.status}).`)
-  }
-  return payload
-}
-
-export async function fetchServices() {
-  const payload = await requestJson('/services')
-  return payload?.data || []
+let catalogRequest
+let catalogExpiresAt = 0
+export function fetchServices() {
+  if (catalogRequest && Date.now() < catalogExpiresAt) return catalogRequest
+  catalogExpiresAt = Date.now() + 60_000
+  catalogRequest = requestJson('/services').then((payload) => payload?.data || []).catch((error) => {
+    catalogRequest = undefined
+    throw error
+  })
+  return catalogRequest
 }
 
 export async function fetchBarbers() {
@@ -56,10 +68,10 @@ export async function createAppointment(bookingData) {
   return payload.data
 }
 
-export async function fetchAvailability({ date, serviceId, barberId }) {
+export async function fetchAvailability({ date, serviceId, barberId }, signal) {
   const query = new URLSearchParams({ date, serviceId })
   if (barberId && barberId !== 'any') query.set('barberId', barberId)
-  const payload = await requestJson(`/appointments/availability?${query}`)
+  const payload = await requestJson(`/appointments/availability?${query}`, { signal })
   return payload?.data || { slots: [] }
 }
 
@@ -85,9 +97,12 @@ export async function cancelUserAppointment(appointmentId) {
   return payload?.data
 }
 
-export async function fetchMyProfile() {
-  const payload = await requestJson('/auth/me')
-  return payload?.data
+let profileRequest
+export function fetchMyProfile() {
+  if (!profileRequest) {
+    profileRequest = requestJson('/auth/me').then((payload) => payload?.data).finally(() => { profileRequest = undefined })
+  }
+  return profileRequest
 }
 
 export async function updateMyProfile(data) {

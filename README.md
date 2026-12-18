@@ -3,9 +3,10 @@
 Aplicación de reservas y operación para una barbería en Lima. El proyecto está dividido en:
 
 - `frontend`: React + Vite.
+- `admin-frontend`: portal administrativo independiente con React + Vite.
 - `backend`: Express + TypeScript + Prisma + PostgreSQL.
 
-El antiguo microservicio de IA y el espejo virtual fueron retirados. La landing usa una sola imagen optimizada y no descarga secuencias de frames.
+El antiguo microservicio de IA y el espejo virtual fueron retirados. La landing utiliza fotografías WebP optimizadas y las reservas tienen una página propia en `/reservar`. Los clientes acceden a `/cuenta` y los barberos a `/barbero`.
 
 ## Desarrollo local
 
@@ -29,6 +30,15 @@ npm run dev
 ```
 
 Vite redirige `/api` a `http://localhost:4000` durante el desarrollo.
+
+Para abrir el panel administrativo en `http://localhost:4174`:
+
+```bash
+cd admin-frontend
+npm run dev
+```
+
+Configura `VITE_ADMIN_URL` en la web pública y `VITE_PUBLIC_URL` en el portal administrativo con las direcciones de sus despliegues. Las dos aplicaciones usan la misma API y los permisos de usuario existentes.
 
 ## Base de datos existente
 
@@ -55,6 +65,7 @@ La migración conserva cancelaciones, añade precios/duraciones históricas, usa
 ```bash
 cd backend && npm run check
 cd frontend && npm run lint && npm run build
+cd admin-frontend && npm run check
 ```
 
 Configura `VITE_API_URL=https://api.sumaqbarber.pe/api/v1` en Vercel cuando frontend y backend se desplieguen en orígenes distintos.

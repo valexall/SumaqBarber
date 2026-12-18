@@ -17,6 +17,7 @@ export function BarbersManagementTab({ showToast, currentUser }) {
   const [isLoading, setIsLoading] = useState(true)
   const [isAddOpen, setIsAddOpen] = useState(false)
   const [deletingId, setDeletingId] = useState(null)
+  const [pendingDelete, setPendingDelete] = useState(null)
   const canManageTeam = ['OWNER', 'ADMIN'].includes(currentUser?.role)
 
   const loadBarbers = useCallback(async () => {
@@ -39,8 +40,7 @@ export function BarbersManagementTab({ showToast, currentUser }) {
   }, [loadBarbers])
 
   const handleDelete = async (id, name) => {
-    if (!window.confirm(`¿Estás seguro de desvincular al barbero ${name}?`)) return
-
+    setPendingDelete(null)
     setDeletingId(id)
     try {
       await deleteAdminBarber(id)
@@ -140,7 +140,7 @@ export function BarbersManagementTab({ showToast, currentUser }) {
                     type="button"
                     className="admin-delete-btn"
                     disabled={deletingId === barber.id}
-                    onClick={() => handleDelete(barber.id, `${barber.firstName} ${barber.lastName}`)}
+                    onClick={() => setPendingDelete({ id: barber.id, name: `${barber.firstName} ${barber.lastName}` })}
                     title="Dar de baja barbero"
                   >
                     <Trash2 size={13} />
@@ -151,6 +151,20 @@ export function BarbersManagementTab({ showToast, currentUser }) {
               </div>
             )
           })}
+        </div>
+      )}
+
+      {pendingDelete && (
+        <div className="admin-confirm-overlay" role="alertdialog" aria-modal="true" aria-labelledby="remove-barber-title">
+          <div className="admin-confirm-card">
+            <Trash2 size={22} />
+            <h3 id="remove-barber-title">¿Dar de baja a {pendingDelete.name}?</h3>
+            <p>Su acceso quedará desactivado, pero el historial de citas se conservará.</p>
+            <div>
+              <button type="button" onClick={() => setPendingDelete(null)}>Conservar acceso</button>
+              <button type="button" className="is-danger" onClick={() => handleDelete(pendingDelete.id, pendingDelete.name)}>Sí, dar de baja</button>
+            </div>
+          </div>
         </div>
       )}
 

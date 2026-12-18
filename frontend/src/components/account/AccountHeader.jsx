@@ -58,7 +58,6 @@ export function AccountHeader({
             type="button"
             className="account-staff-cta"
             onClick={() => {
-              onRequestClose()
               onOpenBarber?.()
             }}
           >

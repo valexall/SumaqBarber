@@ -1,5 +1,6 @@
 import prisma from '../config/prisma';
 import { AppointmentStatus, Prisma } from '@prisma/client';
+import { HttpError } from '../utils/httpError';
 
 const limaDayRange = (date: string) => ({
   start: new Date(`${date}T00:00:00.000-05:00`),
@@ -10,15 +11,14 @@ const currentLimaDate = () => new Intl.DateTimeFormat('en-CA', {
   timeZone: 'America/Lima', year: 'numeric', month: '2-digit', day: '2-digit',
 }).format(new Date());
 
-export interface CreateAppointmentDTO {
-  customerId: string;
+export type CreateAppointmentDTO = {
   barberId: string;
   serviceId: string;
   date: Date;
   durationMinutes: number;
   priceAtBooking: Prisma.Decimal | number | string;
   notes?: string;
-}
+} & ({ customerId: string; newCustomer?: never } | { customerId?: never; newCustomer: Prisma.UserCreateInput });
 
 export const findAppointmentsByCustomer = async (customerId: string) => {
   return prisma.appointment.findMany({
@@ -37,62 +37,65 @@ export const findAppointmentsByCustomer = async (customerId: string) => {
   });
 };
 
-export const createAppointmentWithTransaction = async (data: CreateAppointmentDTO) => {
+export const createAppointmentWithTransaction = async (data: CreateAppointmentDTO, client: Pick<typeof prisma, '$transaction'> = prisma) => {
   const slotEnd = new Date(data.date.getTime() + data.durationMinutes * 60 * 1000);
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
-      return await prisma.$transaction(async (tx) => {
-      const slotStart = data.date;
-      const conflict = await tx.appointment.findFirst({
-        where: {
-          barberId: data.barberId,
-          status: { not: 'CANCELED' },
-          date: { lt: slotEnd },
-          endAt: { gt: slotStart },
-        },
-        select: { id: true },
-      });
-
-      if (conflict) {
-        throw new Error('El barbero seleccionado ya tiene una cita reservada en ese horario. Por favor elige otro horario.');
-      }
-
-      return tx.appointment.create({
-        data: {
-          customerId: data.customerId,
-          barberId: data.barberId,
-          serviceId: data.serviceId,
-          date: data.date,
-          endAt: slotEnd,
-          durationMinutes: data.durationMinutes,
-          priceAtBooking: data.priceAtBooking,
-          notes: data.notes,
-        },
-        include: {
-          service: true,
-          barber: {
-            select: {
-              id: true,
-              firstName: true,
-              lastName: true,
-            },
+      return await client.$transaction(async (tx) => {
+        const conflict = await tx.appointment.findFirst({
+          where: {
+            barberId: data.barberId,
+            status: { not: 'CANCELED' },
+            date: { lt: slotEnd },
+            endAt: { gt: data.date },
           },
-          customer: {
-            select: {
-              id: true,
-              firstName: true,
-              lastName: true,
-              phone: true,
-              email: true,
-            },
-          },
-        },
+          select: { id: true },
         });
+        if (conflict) throw new HttpError(409, 'El barbero seleccionado ya tiene una cita reservada en ese horario. Por favor elige otro horario.');
+
+        const customer = data.newCustomer ? await tx.user.create({ data: data.newCustomer }) : null;
+        const customerId = customer?.id ?? data.customerId;
+        if (!customerId) throw new HttpError(400, 'La reserva requiere un cliente.');
+        const appointment = await tx.appointment.create({
+          data: {
+            customerId,
+            barberId: data.barberId,
+            serviceId: data.serviceId,
+            date: data.date,
+            endAt: slotEnd,
+            durationMinutes: data.durationMinutes,
+            priceAtBooking: data.priceAtBooking,
+            notes: data.notes,
+          },
+          include: {
+            service: true,
+            barber: {
+              select: {
+                id: true,
+                firstName: true,
+                lastName: true,
+              },
+            },
+            customer: {
+              select: {
+                id: true,
+                firstName: true,
+                lastName: true,
+                phone: true,
+                email: true,
+              },
+            },
+          },
+        });
+        return { appointment, customer };
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     } catch (error: any) {
       if (error.code === 'P2034' && attempt === 0) continue;
-      if (error.code === 'P2002' || error.code === 'P2004' || error.message?.includes('constraint')) {
-        throw new Error('El barbero seleccionado ya tiene una cita reservada en ese horario. Por favor elige otro horario.');
+      if (error.code === 'P2002' && /email|phone/i.test(String(error.meta?.target))) {
+        throw new HttpError(409, 'Ya existe una cuenta con ese correo o teléfono. Inicia sesión para reservar.');
+      }
+      if (error.code === 'P2034' || error.code === 'P2002' || error.code === 'P2004' || error.message?.includes('constraint')) {
+        throw new HttpError(409, 'El barbero seleccionado ya tiene una cita reservada en ese horario. Por favor elige otro horario.');
       }
       throw error;
     }
@@ -101,12 +104,12 @@ export const createAppointmentWithTransaction = async (data: CreateAppointmentDT
 };
 
 export const cancelAppointment = async (appointmentId: string, customerId?: string) => {
-  // Single roundtrip cancel with updateMany
+  // Only active appointments can be canceled; completed work is immutable.
   const result = await prisma.appointment.updateMany({
     where: {
       id: appointmentId,
       ...(customerId ? { customerId } : {}),
-      status: { not: 'CANCELED' },
+      status: { in: ['PENDING', 'CONFIRMED'] },
     },
     data: { status: 'CANCELED' },
   });
@@ -120,6 +123,9 @@ export const cancelAppointment = async (appointmentId: string, customerId?: stri
     }
     if (existing.status === 'CANCELED') {
       return existing;
+    }
+    if (existing.status === 'COMPLETED') {
+      throw new Error('Una cita completada ya no puede cancelarse.');
     }
     if (customerId && existing.customerId !== customerId) {
       throw new Error('No tienes permiso para cancelar esta cita.');
@@ -144,6 +150,15 @@ export const findConflictingAppointment = async (
     },
     select: { id: true },
   });
+};
+
+export const findOccupiedBarberIds = async (barberIds: string[], slotStart: Date, durationMinutes: number) => {
+  const slotEnd = new Date(slotStart.getTime() + durationMinutes * 60 * 1000);
+  const occupied = await prisma.appointment.findMany({
+    where: { barberId: { in: barberIds }, status: { not: 'CANCELED' }, date: { lt: slotEnd }, endAt: { gt: slotStart } },
+    select: { barberId: true },
+  });
+  return new Set(occupied.map((appointment) => appointment.barberId));
 };
 
 export const findAppointmentsForAvailability = async (
@@ -175,6 +190,8 @@ export interface FindAppointmentsFilter {
   limit?: number | string;
   page?: number | string;
   barberId?: string;
+  customerId?: string;
+  order?: 'asc' | 'desc';
   status?: string;
 }
 
@@ -208,6 +225,7 @@ export const findAppointments = async (filters: FindAppointmentsFilter = {}) => 
   if (filters.barberId) {
     where.barberId = filters.barberId;
   }
+  if (filters.customerId) where.customerId = filters.customerId;
 
   if (filters.status) {
     where.status = filters.status;
@@ -217,7 +235,7 @@ export const findAppointments = async (filters: FindAppointmentsFilter = {}) => 
     where,
     take,
     skip,
-    orderBy: { date: 'desc' },
+    orderBy: [{ date: filters.order || 'desc' }, { id: 'asc' }],
     include: {
       service: true,
       barber: {
@@ -316,7 +334,7 @@ export const getBarberDailyStats = async (barberId?: string, dateStr?: string) =
   const targetDate = new Date(`${targetDateString}T12:00:00-05:00`);
 
   // Start & End of week (Monday to Sunday)
-  const dayOfWeek = targetDate.getDay();
+  const dayOfWeek = targetDate.getUTCDay();
   const distanceToMonday = (dayOfWeek + 6) % 7;
   const startOfWeekDate = new Date(targetDate);
   startOfWeekDate.setUTCDate(targetDate.getUTCDate() - distanceToMonday);
@@ -330,7 +348,8 @@ export const getBarberDailyStats = async (barberId?: string, dateStr?: string) =
   endOfWeek.setUTCMilliseconds(endOfWeek.getUTCMilliseconds() - 1);
 
   const [dayAppointments, weekAppointments] = await Promise.all([
-    prisma.appointment.findMany({
+    prisma.appointment.groupBy({
+      by: ['status'],
       where: {
         ...(barberId ? { barberId } : {}),
         date: {
@@ -338,21 +357,24 @@ export const getBarberDailyStats = async (barberId?: string, dateStr?: string) =
           lte: endOfDay,
         },
       },
-      select: { status: true, priceAtBooking: true },
+      _count: { _all: true },
+      _sum: { priceAtBooking: true },
     }),
-    prisma.appointment.findMany({
+    prisma.appointment.aggregate({
       where: {
         ...(barberId ? { barberId } : {}),
+        status: 'COMPLETED',
         date: {
           gte: startOfWeek,
           lte: endOfWeek,
         },
       },
-      select: { status: true, priceAtBooking: true },
+      _count: { _all: true },
+      _sum: { priceAtBooking: true },
     }),
   ]);
 
-  const todayTotal = dayAppointments.length;
+  const todayTotal = dayAppointments.reduce((sum, item) => sum + item._count._all, 0);
   let pendingCount = 0;
   let confirmedCount = 0;
   let completedCount = 0;
@@ -361,27 +383,21 @@ export const getBarberDailyStats = async (barberId?: string, dateStr?: string) =
   let projectedRevenue = 0;
 
   for (const app of dayAppointments) {
-    if (app.status === 'PENDING') pendingCount++;
+    if (app.status === 'PENDING') pendingCount = app._count._all;
     else if (app.status === 'CONFIRMED') {
-      confirmedCount++;
-      projectedRevenue += Number(app.priceAtBooking);
+      confirmedCount = app._count._all;
+      projectedRevenue += Number(app._sum.priceAtBooking || 0);
     } else if (app.status === 'COMPLETED') {
-      completedCount++;
-      todayRevenue += Number(app.priceAtBooking);
-      projectedRevenue += Number(app.priceAtBooking);
+      completedCount = app._count._all;
+      todayRevenue += Number(app._sum.priceAtBooking || 0);
+      projectedRevenue += Number(app._sum.priceAtBooking || 0);
     } else if (app.status === 'CANCELED') {
-      canceledCount++;
+      canceledCount = app._count._all;
     }
   }
 
-  let weekCompletedCount = 0;
-  let weekRevenue = 0;
-  for (const app of weekAppointments) {
-    if (app.status === 'COMPLETED') {
-      weekCompletedCount++;
-      weekRevenue += Number(app.priceAtBooking);
-    }
-  }
+  const weekCompletedCount = weekAppointments._count._all;
+  const weekRevenue = Number(weekAppointments._sum.priceAtBooking || 0);
 
   return {
     todayTotal,

@@ -11,6 +11,14 @@ export const getDashboard = async (_req: Request, res: Response): Promise<void> 
   }
 };
 
+export const getSummary = async (_req: Request, res: Response): Promise<void> => {
+  try {
+    res.json({ success: true, data: await adminService.getDashboardSummary() });
+  } catch (error: any) {
+    res.status(500).json({ success: false, message: error.message || 'No se pudo cargar el resumen.' });
+  }
+};
+
 export const getBootstrap = async (req: Request, res: Response): Promise<void> => {
   try {
     const sessionUser = (req as AuthenticatedRequest).user!;

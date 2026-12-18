@@ -87,56 +87,62 @@ export function AddBarberModal({ isOpen, onClose, onBarberCreated }) {
 
             <div className="admin-modal-row-2">
               <div className="admin-input-group">
-                <label><Sparkles size={12} /> Nombres</label>
+                <label htmlFor="barberFirstName"><Sparkles size={12} /> Nombres</label>
                 <input
-                  type="password"
+                  id="barberFirstName"
+                  type="text"
                   required
-                  minLength={12}
-                  autoComplete="new-password"
-                  placeholder="Mínimo 12 caracteres"
                   placeholder="Ej. Mateo"
                   value={firstName}
                   onChange={(e) => setFirstName(e.target.value)}
+                  autoComplete="given-name"
                 />
               </div>
               <div className="admin-input-group">
-                <label>Apellidos</label>
+                <label htmlFor="barberLastName">Apellidos</label>
                 <input
+                  id="barberLastName"
                   type="text"
                   required
                   placeholder="Ej. Ramos"
                   value={lastName}
                   onChange={(e) => setLastName(e.target.value)}
+                  autoComplete="family-name"
                 />
               </div>
             </div>
 
             <div className="admin-modal-row-2">
               <div className="admin-input-group">
-                <label><Mail size={12} /> Correo de Acceso</label>
+                <label htmlFor="barberEmail"><Mail size={12} /> Correo de acceso</label>
                 <input
+                  id="barberEmail"
                   type="email"
                   required
                   placeholder="mateo@sumaqbarber.com"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
+                  autoComplete="email"
                 />
               </div>
               <div className="admin-input-group">
-                <label><Phone size={12} /> WhatsApp / Celular</label>
+                <label htmlFor="barberPhone"><Phone size={12} /> WhatsApp / celular</label>
                 <input
+                  id="barberPhone"
                   type="tel"
                   placeholder="+51 987 111 222"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
+                  autoComplete="tel"
                 />
               </div>
             </div>
 
             <div className="admin-modal-row-2">
               <div className="admin-input-group">
-                <label><Award size={12} /> Años de Experiencia</label>
+                <label htmlFor="barberExperience"><Award size={12} /> Años de experiencia</label>
                 <input
+                  id="barberExperience"
                   type="number"
                   min="0"
                   max="40"
@@ -145,10 +151,15 @@ export function AddBarberModal({ isOpen, onClose, onBarberCreated }) {
                 />
               </div>
               <div className="admin-input-group">
-                <label><Lock size={12} /> Contraseña de Acceso</label>
+                <label htmlFor="barberPassword"><Lock size={12} /> Contraseña temporal</label>
                 <input
-                  type="text"
+                  id="barberPassword"
+                  type="password"
                   required
+                  minLength={12}
+                  maxLength={72}
+                  autoComplete="new-password"
+                  placeholder="Mínimo 12 caracteres"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                 />
@@ -156,8 +167,9 @@ export function AddBarberModal({ isOpen, onClose, onBarberCreated }) {
             </div>
 
             <div className="admin-input-group">
-              <label>Especialidad / Biografía corta</label>
+              <label htmlFor="barberBio">Especialidad / biografía corta</label>
               <textarea
+                id="barberBio"
                 rows={2}
                 placeholder="Ej. Experto en fade medio, texturizado con navaja y perfilado de barba clásica."
                 value={bio}

@@ -8,6 +8,7 @@ const router = Router();
 
 router.get('/bootstrap', authenticate, requireRole(['OWNER', 'ADMIN']), adminController.getBootstrap);
 router.get('/dashboard', authenticate, requireRole(['OWNER', 'ADMIN']), adminController.getDashboard);
+router.get('/dashboard/summary', authenticate, requireRole(['OWNER', 'ADMIN']), adminController.getSummary);
 
 // Staff (Barbers) Management
 router.get('/barbers', authenticate, requireRole(['BARBER', 'OWNER', 'ADMIN']), adminController.getBarbers);

@@ -33,6 +33,7 @@ export function BarberToolbar({
           <div className="barber-calendar-picker-wrapper">
             <input
               type="date"
+              aria-label="Seleccionar fecha de agenda"
               className="barber-date-input"
               value={selectedDate}
               onChange={(e) => e.target.value && onSelectDate(e.target.value)}
@@ -49,13 +50,14 @@ export function BarberToolbar({
               day: 'numeric',
               month: 'long',
               year: 'numeric',
+              timeZone: 'UTC',
             })}
           </strong>
         </div>
       </div>
 
       <div className="barber-toolbar">
-        <div className="barber-status-tabs" role="tablist">
+        <div className="barber-status-tabs" role="group" aria-label="Filtrar por estado">
           <button
             type="button"
             className={`barber-tab ${activeTab === 'ALL' ? 'is-active' : ''}`}
@@ -106,6 +108,7 @@ export function BarberToolbar({
           <Search size={15} className="barber-search-icon" />
           <input
             type="text"
+            aria-label="Buscar citas"
             placeholder="Buscar cliente, teléfono o servicio..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}

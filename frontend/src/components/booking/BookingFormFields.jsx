@@ -14,6 +14,7 @@ import {
   Sparkles,
   User,
 } from 'lucide-react'
+import { getServiceImage } from '../landing/serviceImages'
 
 const formatDateLabel = (dateString) => new Intl.DateTimeFormat('es-PE', {
   weekday: 'short',
@@ -86,6 +87,8 @@ export function BookingFormFields({
   isLoading,
   onSubmit,
   errorMsg,
+  onRetryCatalog,
+  onRetryAvailability,
 }) {
   const selectedService = services.find((service) => service.id === selectedServiceId)
   const dateOptions = getDateOptions(minDate)
@@ -100,10 +103,10 @@ export function BookingFormFields({
   return (
     <form className="booking-form booking-form--wizard" onSubmit={onSubmit} noValidate>
       <div className="booking-progress" aria-label="Progreso de la reserva">
-        {[['01', 'Servicio'], ['02', 'Fecha y hora'], ['03', 'Tus datos']].map(([number, label], index) => {
+        {[['1', 'Servicio'], ['2', 'Horario'], ['3', 'Tus datos'], ['4', 'Confirmación']].map(([number, label], index) => {
           const itemStep = index + 1
           return (
-            <div className={`booking-progress-step ${step >= itemStep ? 'is-active' : ''}`} key={number}>
+            <div className={`booking-progress-step ${step >= itemStep ? 'is-active' : ''}`} key={number} aria-current={step === itemStep ? 'step' : undefined}>
               <span>{step > itemStep ? <Check size={12} /> : number}</span>
               <small>{label}</small>
             </div>
@@ -126,13 +129,14 @@ export function BookingFormFields({
           )}
 
           <div className="booking-step-heading">
-            <span className="booking-step-eyebrow">Paso 01</span>
             <h3 id="booking-step-service">Elige tu servicio</h3>
-            <p>Selecciona el ritual que quieres vivir hoy.</p>
+            <p>Selecciona el servicio que necesitas.</p>
           </div>
 
           {loadingInitial ? (
             <div className="booking-loading-state"><Loader2 size={18} className="spin" /> Cargando servicios disponibles...</div>
+          ) : services.length === 0 ? (
+            <div className="booking-empty-slots">No hay servicios disponibles. <button type="button" className="auth-link-btn" onClick={onRetryCatalog}>Reintentar</button></div>
           ) : (
             <div className="booking-services-grid booking-services-grid--wizard">
               {services.map((service) => {
@@ -143,12 +147,14 @@ export function BookingFormFields({
                     key={service.id}
                     className={`booking-service-card ${isSelected ? 'is-selected' : ''}`}
                     onClick={() => setSelectedServiceId(service.id)}
+                    aria-pressed={isSelected}
                   >
-                    <div className="service-card-top">
+                    <img src={getServiceImage(service.name)} alt="" width="80" height="80" />
+                    <div className="booking-service-info"><div className="service-card-top">
                       <span className="service-card-title">{service.name}</span>
                       <span className="service-card-price">S/ {service.price}</span>
                     </div>
-                    <span className="service-card-desc">{service.duration} min · {service.description}</span>
+                    <span className="service-card-desc">{service.duration} min · {service.description}</span></div>
                     {isSelected && <Check size={16} className="service-card-check" />}
                   </button>
                 )
@@ -165,19 +171,19 @@ export function BookingFormFields({
       {step === 2 && (
         <section className="booking-step" aria-labelledby="booking-step-date">
           <div className="booking-step-heading">
-            <span className="booking-step-eyebrow">Paso 02 · {selectedService?.name}</span>
             <h3 id="booking-step-date">Encuentra tu momento</h3>
             <p>Horarios reales según el servicio y la disponibilidad del equipo.</p>
           </div>
 
           <div className="booking-date-picker">
-            <div className="booking-date-picker__header"><Calendar size={15} /><span>Elige una fecha</span></div>
+            <div className="booking-date-picker__header"><Calendar size={15} /><label htmlFor="booking-date">Elige una fecha</label><input type="date" id="booking-date" min={minDate} value={date} onChange={(event) => event.target.value && setDate(event.target.value)} /></div>
             <div className="booking-date-strip">
               {dateOptions.map((option) => (
                 <button
                   type="button"
                   key={option}
                   className={`booking-date-option ${date === option ? 'is-selected' : ''}`}
+                  aria-pressed={date === option}
                   onClick={() => setDate(option)}
                 >
                   {formatDateLabel(option)}
@@ -205,7 +211,7 @@ export function BookingFormFields({
             {loadingAvailability ? (
               <div className="booking-loading-state"><Loader2 size={18} className="spin" /> Consultando disponibilidad...</div>
             ) : availabilityError ? (
-              <div className="booking-empty-slots">{availabilityError}</div>
+              <div className="booking-empty-slots">{availabilityError} <button type="button" className="auth-link-btn" onClick={onRetryAvailability}>Reintentar</button></div>
             ) : availableSlots.length === 0 ? (
               <div className="booking-empty-slots">No hay horarios libres para esta fecha. Prueba con otro día.</div>
             ) : (
@@ -214,7 +220,7 @@ export function BookingFormFields({
                   <span>{period}</span>
                   <div className="booking-time-grid booking-time-grid--wizard">
                     {slots.map((slot) => (
-                      <button type="button" key={slot.time} className={`booking-time-pill ${time === slot.time ? 'is-selected' : ''}`} onClick={() => setTime(slot.time)}>
+                      <button type="button" key={slot.time} aria-pressed={time === slot.time} className={`booking-time-pill ${time === slot.time ? 'is-selected' : ''}`} onClick={() => setTime(slot.time)}>
                         {slot.time}
                       </button>
                     ))}
@@ -239,7 +245,6 @@ export function BookingFormFields({
           </div>
 
           <div className="booking-step-heading">
-            <span className="booking-step-eyebrow">Paso 03</span>
             <h3 id="booking-step-data">Un último detalle</h3>
             <p>Déjanos tus datos para confirmar y proteger tu reserva.</p>
           </div>

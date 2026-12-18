@@ -15,8 +15,7 @@ export function AccountAppointmentsTab({
   isLoading,
   cancelingId,
   onCancel,
-  onOpenBooking,
-  onRequestClose
+  onOpenBooking
 }) {
   const getWhatsAppLink = (app) => {
     const phone = '51987111222'
@@ -25,10 +24,12 @@ export function AccountAppointmentsTab({
       weekday: 'short',
       day: 'numeric',
       month: 'short',
+      timeZone: 'America/Lima',
     })
     const timeFormatted = new Date(app.date).toLocaleTimeString('es-PE', {
       hour: '2-digit',
       minute: '2-digit',
+      timeZone: 'America/Lima',
     })
     const text = `¡Hola Sumaq Barber! 👋 Confirmo mi reserva ${code} para ${app.service?.name} el ${dateFormatted} a las ${timeFormatted} hrs.`
     return `https://wa.me/${phone}?text=${encodeURIComponent(text)}`
@@ -56,7 +57,6 @@ export function AccountAppointmentsTab({
             type="button"
             className="account-cta-btn"
             onClick={() => {
-              onRequestClose()
               onOpenBooking?.()
             }}
           >
@@ -86,7 +86,7 @@ export function AccountAppointmentsTab({
                 <div className="appointment-service-title">
                   <strong>{app.service?.name}</strong>
                   <span className="appointment-price">
-                    S/ {app.service?.price}
+                    S/ {app.priceAtBooking ?? app.service?.price}
                   </span>
                 </div>
                 <span className={`status-pill ${statusConfig.class}`}>
@@ -103,6 +103,7 @@ export function AccountAppointmentsTab({
                       day: 'numeric',
                       month: 'short',
                       year: 'numeric',
+                      timeZone: 'America/Lima',
                     })}
                   </span>
                 </div>
@@ -112,8 +113,9 @@ export function AccountAppointmentsTab({
                     {appDate.toLocaleTimeString('es-PE', {
                       hour: '2-digit',
                       minute: '2-digit',
+                      timeZone: 'America/Lima',
                     })}{' '}
-                    hrs ({app.service?.duration} min)
+                    hrs ({app.durationMinutes ?? app.service?.duration} min)
                   </span>
                 </div>
                 <div className="detail-item">
@@ -148,7 +150,7 @@ export function AccountAppointmentsTab({
                   </a>
                 )}
 
-                {isFuture && app.status !== 'CANCELED' && (
+                {isFuture && ['PENDING', 'CONFIRMED'].includes(app.status) && (
                   <button
                     type="button"
                     className="btn-cancel-appointment"

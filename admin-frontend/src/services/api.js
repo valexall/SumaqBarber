@@ -21,7 +21,10 @@ async function requestJson(endpoint, options = {}) {
     })
     const payload = response.status === 204 ? null : await response.json().catch(() => null)
     if (!response.ok) {
-      if (response.status === 401) responseCache.clear()
+      if (response.status === 401) {
+        responseCache.clear()
+        window.dispatchEvent(new Event('sumaq:session-expired'))
+      }
       throw new Error(payload?.message || `La solicitud falló (${response.status}).`)
     }
     return payload
@@ -42,7 +45,11 @@ export const login = async (credential, password) => {
   return payload?.user
 }
 
-export const getProfile = async () => (await requestJson('/auth/me'))?.data
+let profileRequest
+export const getProfile = () => {
+  if (!profileRequest) profileRequest = requestJson('/auth/me').then((payload) => payload?.data).finally(() => { profileRequest = undefined })
+  return profileRequest
+}
 export const logout = async () => {
   try {
     return await requestJson('/auth/logout', { method: 'POST' })
@@ -55,7 +62,7 @@ const cachedGet = (key, loader, ttlMs) => {
   if (cached && Date.now() - cached.createdAt < ttlMs) return cached.promise
 
   const promise = loader().catch((error) => {
-    responseCache.delete(key)
+    if (responseCache.get(key)?.promise === promise) responseCache.delete(key)
     throw error
   })
   responseCache.set(key, { createdAt: Date.now(), promise })
@@ -80,21 +87,49 @@ const invalidateCache = (...prefixes) => {
   }
 }
 
-export const getBarbers = () => cachedGet(
+export const getBarbers = (force = false) => {
+  if (force) responseCache.delete('barbers')
+  return cachedGet(
   'barbers',
   async () => (await requestJson('/admin/barbers'))?.data || [],
   DIRECTORY_CACHE_TTL_MS,
-)
-export const getCustomers = () => cachedGet(
+  )
+}
+export const getCustomers = (force = false) => {
+  if (force) responseCache.delete('customers')
+  return cachedGet(
   'customers',
   async () => (await requestJson('/admin/customers'))?.data || [],
   DIRECTORY_CACHE_TTL_MS,
-)
-export const getServices = () => cachedGet(
+  )
+}
+export const getServices = (force = false) => {
+  if (force) responseCache.delete('services')
+  return cachedGet(
   'services',
   async () => (await requestJson('/services'))?.data || [],
   DIRECTORY_CACHE_TTL_MS,
-)
+  )
+}
+
+export const getSummary = (forceRefresh = false) => {
+  if (forceRefresh) responseCache.delete('summary')
+  return cachedGet('summary', async () => (await requestJson('/admin/dashboard/summary'))?.data, LIVE_CACHE_TTL_MS)
+}
+
+export const saveBarber = async (data, id) => {
+  const payload = await requestJson(id ? `/admin/barbers/${id}` : '/admin/barbers', {
+    method: id ? 'PUT' : 'POST', body: JSON.stringify(data),
+  })
+  invalidateCache('barbers', 'summary', 'dashboard', 'bootstrap')
+  return payload?.data
+}
+
+export const deactivateBarber = async (id) => {
+  const payload = await requestJson(`/admin/barbers/${id}`, { method: 'DELETE' })
+  invalidateCache('barbers', 'summary', 'dashboard', 'bootstrap', 'appointments:')
+  return payload
+}
 
 export const getDashboard = (forceRefresh = false) => {
   if (forceRefresh) invalidateCache('dashboard', 'appointments:', 'customers', 'barbers', 'bootstrap')
@@ -132,6 +167,6 @@ export const updateAppointmentStatus = async (id, status, notes) => {
     method: 'PATCH',
     body: JSON.stringify({ status, notes }),
   })
-  invalidateCache('appointments:', 'dashboard', 'customers', 'bootstrap')
+  invalidateCache('appointments:', 'dashboard', 'summary', 'customers', 'bootstrap')
   return payload?.data
 }

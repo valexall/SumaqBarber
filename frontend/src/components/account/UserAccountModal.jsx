@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import {
   LogOut,
   PlusCircle,
@@ -29,7 +29,6 @@ export function UserAccountModal({
   onOpenBooking,
   onOpenBarber
 }) {
-  const [isAnimatingOut, setIsAnimatingOut] = useState(false)
   const [activeTab, setActiveTab] = useState('appointments')
 
   const [appointments, setAppointments] = useState([])
@@ -42,39 +41,11 @@ export function UserAccountModal({
   const [editPhone, setEditPhone] = useState(currentUser?.phone || '')
   const [isSavingProfile, setIsSavingProfile] = useState(false)
   const [cancelingId, setCancelingId] = useState(null)
+  const [pendingCancellationId, setPendingCancellationId] = useState(null)
+  const confirmationRef = useRef(null)
+  useDialogFocus(confirmationRef, Boolean(pendingCancellationId))
 
-  const modalRef = useRef(null)
-  useDialogFocus(modalRef, isOpen)
-
-  const handleRequestClose = useCallback(() => {
-    setIsAnimatingOut(true)
-    setTimeout(() => {
-      setIsAnimatingOut(false)
-      setErrorMsg('')
-      setSuccessMsg('')
-      onClose()
-    }, 240)
-  }, [onClose])
-
-  useEffect(() => {
-    if (isOpen) {
-      document.body.style.overflow = 'hidden'
-      return () => {
-        document.body.style.overflow = ''
-      }
-    }
-  }, [isOpen])
-
-  useEffect(() => {
-    if (!isOpen) return
-    const handleKeyDown = (e) => {
-      if (e.key === 'Escape') {
-        handleRequestClose()
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [isOpen, handleRequestClose])
+  const handleRequestClose = onClose
 
   useEffect(() => {
     if (!isOpen || !currentUser) return
@@ -96,7 +67,7 @@ export function UserAccountModal({
   }, [isOpen, currentUser])
 
   const handleCancelAppointment = async (appointmentId) => {
-    if (!window.confirm('¿Seguro que deseas cancelar esta reserva?')) return
+    setPendingCancellationId(null)
     setCancelingId(appointmentId)
     try {
       await cancelUserAppointment(appointmentId)
@@ -162,22 +133,8 @@ export function UserAccountModal({
     : 'PORTAL CLIENTES SUMAQ'
 
   return (
-    <div
-      className={`account-overlay ${isAnimatingOut ? 'is-closing' : 'is-open'}`}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) handleRequestClose()
-      }}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="account-modal-title"
-    >
-      <div
-        className={`account-card ${isAnimatingOut ? 'is-closing' : 'is-open'}`}
-        ref={modalRef}
-        tabIndex={-1}
-      >
-        <div className="account-glow account-glow--top" />
-        <div className="account-glow account-glow--bottom" />
+    <section className="account-page" aria-labelledby="account-modal-title">
+      <div className="account-card">
 
         <AccountHeader
           currentUser={currentUser}
@@ -191,7 +148,6 @@ export function UserAccountModal({
           <AccountGuestLogin
             onLogin={onLogin}
             onOpenBooking={onOpenBooking}
-            onRequestClose={handleRequestClose}
           />
         ) : (
           <>
@@ -241,9 +197,8 @@ export function UserAccountModal({
                 appointments={appointments}
                 isLoading={isLoadingAppointments}
                 cancelingId={cancelingId}
-                onCancel={handleCancelAppointment}
+                onCancel={setPendingCancellationId}
                 onOpenBooking={onOpenBooking}
-                onRequestClose={handleRequestClose}
               />
             )}
 
@@ -266,7 +221,6 @@ export function UserAccountModal({
                 type="button"
                 className="account-book-btn"
                 onClick={() => {
-                  handleRequestClose()
                   onOpenBooking?.()
                 }}
               >
@@ -283,9 +237,25 @@ export function UserAccountModal({
                 <span>Cerrar sesión</span>
               </button>
             </div>
+
+            {pendingCancellationId && (
+              <div className="account-confirm">
+                <div className="account-confirm__card" role="alertdialog" aria-modal="true" aria-labelledby="cancel-booking-title" ref={confirmationRef} tabIndex={-1} onKeyDown={(event) => { if (event.key === 'Escape') setPendingCancellationId(null) }}>
+                  <span className="account-confirm__icon"><AlertCircle size={20} /></span>
+                  <div>
+                    <h3 id="cancel-booking-title">¿Cancelar esta reserva?</h3>
+                    <p>El horario volverá a quedar disponible para otros clientes. Esta acción no se puede deshacer.</p>
+                  </div>
+                  <div className="account-confirm__actions">
+                    <button type="button" onClick={() => setPendingCancellationId(null)}>Conservar cita</button>
+                    <button type="button" className="is-danger" onClick={() => handleCancelAppointment(pendingCancellationId)}>Sí, cancelar</button>
+                  </div>
+                </div>
+              </div>
+            )}
           </>
         )}
       </div>
-    </div>
+    </section>
   )
 }

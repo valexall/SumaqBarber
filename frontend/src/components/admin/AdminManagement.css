@@ -10,6 +10,33 @@
   animation: adminFadeIn 0.3s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+/* Warm studio overrides shared with the refreshed staff workspace. */
+.admin-suite-container { color: #f7f0e5; }
+.admin-toolbar-info h3 { font-family: Georgia, 'Times New Roman', serif; font-size: clamp(25px, 3vw, 36px); font-weight: 400; letter-spacing: -.035em; }
+.admin-add-btn, .admin-modal-submit { color: #1a120b; background: #dfa45d; border-color: #efbd7d; border-radius: 0; box-shadow: 0 8px 24px rgba(223,164,93,.18); }
+.admin-add-btn:hover, .admin-modal-submit:hover { background: #eab572; }
+.admin-barber-card, .admin-customer-table-card { background: linear-gradient(145deg, rgba(39,36,30,.92), rgba(27,26,23,.94)); border-color: rgba(247,240,229,.11); border-radius: 2px; }
+.admin-barber-card::before { background: #dfa45d; }
+.admin-barber-card:hover { border-color: rgba(223,164,93,.32); box-shadow: 0 20px 50px rgba(0,0,0,.2); }
+.admin-barber-avatar, .admin-customer-avatar { color: #1a120b; background: #e6d8c5; }
+.admin-barber-role-tag { color: #efbd7d; background: rgba(223,164,93,.1); border-color: rgba(223,164,93,.25); }
+.admin-metric-box { background: rgba(255,255,255,.035); border-color: rgba(255,255,255,.09); border-radius: 2px; }
+.admin-metric-value, .admin-customer-stat strong.highlight { color: #efbd7d; }
+.admin-modal-overlay { background: rgba(12,11,9,.84); }
+.admin-modal-card { background: #211e19; border-color: rgba(223,164,93,.3); border-radius: 4px; box-shadow: 0 38px 110px rgba(0,0,0,.65); }
+.admin-input-group input, .admin-input-group textarea { background: rgba(255,255,255,.04); border-color: rgba(255,255,255,.13); border-radius: 2px; }
+.admin-input-group input:focus, .admin-input-group textarea:focus { border-color: #dfa45d; box-shadow: 0 0 0 3px rgba(223,164,93,.14); }
+.admin-modal-cancel, .admin-delete-btn, .admin-wa-pill { border-radius: 0; }
+.admin-confirm-overlay { position: fixed; z-index: 10001; inset: 0; display: grid; place-items: center; padding: 20px; background: rgba(12,11,9,.84); backdrop-filter: blur(10px); }
+.admin-confirm-card { width: min(430px,100%); padding: 30px; color: #f7f0e5; background: #211e19; border: 1px solid rgba(223,164,93,.3); box-shadow: 0 38px 110px rgba(0,0,0,.65); }
+.admin-confirm-card > svg { color: #df8a78; }
+.admin-confirm-card h3 { margin: 18px 0 9px; font: 400 27px/1.1 Georgia,serif; }
+.admin-confirm-card p { color: #aaa195; font-size: 12px; line-height: 1.65; }
+.admin-confirm-card > div { display: flex; justify-content: flex-end; gap: 10px; margin-top: 24px; }
+.admin-confirm-card button { min-height: 42px; padding: 0 15px; color: #ddd4c8; background: transparent; border: 1px solid rgba(255,255,255,.15); cursor: pointer; }
+.admin-confirm-card .is-danger { color: #22110e; background: #df8a78; border-color: #efaa9a; font-weight: 800; }
+@media (max-width: 520px) { .admin-confirm-card > div { flex-direction: column; } }
+
 @keyframes adminFadeIn {
   from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: translateY(0); }
@@ -529,3 +556,23 @@
   cursor: not-allowed;
   transform: none;
 }
+
+/* Operational theme for deployments using the integrated management screens. */
+.admin-suite-container { color: var(--ink); animation: none; }
+.admin-toolbar-row, .admin-barber-card, .admin-customer-table-card { background: var(--surface); border-color: var(--line); border-radius: 10px; backdrop-filter: none; box-shadow: none; }
+.admin-toolbar-info h3 { color: var(--ink); font-family: var(--display); font-size: clamp(25px,3vw,36px); font-weight: 600; letter-spacing: -.035em; }
+.admin-add-btn, .admin-modal-submit { color: #0a151d; background: var(--accent); border-color: var(--accent); border-radius: 8px; box-shadow: none; }
+.admin-add-btn:hover, .admin-modal-submit:hover { background: var(--accent-soft); transform: none; box-shadow: none; }
+.admin-barber-card::before { background: var(--accent); }
+.admin-barber-card:hover { border-color: var(--accent); box-shadow: none; transform: none; }
+.admin-barber-avatar, .admin-customer-avatar { color: var(--accent-soft); background: #26343e; }
+.admin-barber-role-tag { color: var(--accent); background: #172530; border-color: #37596b; }
+.admin-metric-box { background: var(--bg); border-color: var(--line); border-radius: 7px; }
+.admin-metric-value, .admin-customer-stat strong.highlight { color: var(--accent); }
+.admin-modal-overlay, .admin-confirm-overlay { background: #080b10d9; backdrop-filter: none; }
+.admin-modal-card, .admin-confirm-card { background: var(--surface); color: var(--ink); border-color: var(--line); border-radius: 12px; box-shadow: none; }
+.admin-confirm-card h3 { font: 600 1.3rem/1.3 var(--display); }
+.admin-confirm-card p { color: var(--muted); }
+.admin-input-group input, .admin-input-group textarea { background: var(--bg); border-color: var(--line); border-radius: 7px; }
+.admin-input-group input:focus, .admin-input-group textarea:focus { border-color: var(--accent); box-shadow: none; }
+.admin-modal-cancel, .admin-delete-btn, .admin-wa-pill, .admin-confirm-card button { border-radius: 7px; }

@@ -44,6 +44,7 @@ export function BarberAppointmentCard({
   const formattedTime = new Date(app.date).toLocaleTimeString('es-PE', {
     hour: '2-digit',
     minute: '2-digit',
+    timeZone: 'America/Lima',
   })
 
   return (
@@ -115,12 +116,12 @@ export function BarberAppointmentCard({
             <Scissors size={13} /> {app.service?.name || 'Servicio Barbería'}
           </span>
           <span className="service-duration">
-            {app.service?.duration || 45} min
+            {app.durationMinutes || app.service?.duration || 45} min
           </span>
         </div>
         <div className="service-price">
           <small>Total:</small>
-          <strong>S/ {(app.service?.price || 0).toFixed(2)}</strong>
+          <strong>S/ {Number(app.priceAtBooking ?? app.service?.price ?? 0).toFixed(2)}</strong>
         </div>
       </div>
 
@@ -171,7 +172,7 @@ export function BarberAppointmentCard({
           </button>
         )}
 
-        {(app.status === 'PENDING' || app.status === 'CONFIRMED') && (
+        {app.status === 'CONFIRMED' && (
           <button
             type="button"
             className="app-action-btn app-action-btn--complete"
