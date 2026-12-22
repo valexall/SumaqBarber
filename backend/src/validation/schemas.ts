@@ -31,6 +31,8 @@ export const bookingSchema = z.object({
   barberId: z.string().uuid().optional(),
   date: z.string().datetime({ offset: true }),
   notes: z.string().trim().max(500).optional(),
+  expectedPrice: z.number().positive().optional(),
+  expectedDuration: z.number().int().positive().optional(),
 }).strict();
 
 export const availabilityQuerySchema = z.object({
@@ -58,5 +60,24 @@ export const updateBarberSchema = barberSchema.partial().extend({ phone: phone.o
   (value) => Object.keys(value).length > 0,
   'No hay cambios para guardar.'
 );
+
+export const adminCustomerSchema = registerSchema;
+export const updateCustomerSchema = registerSchema.omit({ password: true }).partial().extend({ phone: phone.or(z.literal('')).optional() }).refine((value) => Object.keys(value).length > 0, 'No hay cambios para guardar.');
+
+export const serviceSchema = z.object({
+  name: trimmed(2, 120),
+  description: z.string().trim().max(500).optional(),
+  price: z.number().positive().max(99999999.99).refine((value) => Math.abs(value * 100 - Math.round(value * 100)) < 0.00001, 'El precio admite dos decimales.'),
+  duration: z.number().int().min(1).max(660),
+}).strict();
+export const updateServiceSchema = serviceSchema.partial().refine((value) => Object.keys(value).length > 0, 'No hay cambios para guardar.');
+
+export const adminAppointmentSchema = z.object({
+  customerId: z.string().uuid(), barberId: z.string().uuid(), serviceId: z.string().uuid(),
+  date: z.string().datetime({ offset: true }), notes: z.string().trim().max(500).optional(),
+}).strict();
+export const updateAdminAppointmentSchema = adminAppointmentSchema.partial().refine((value) => Object.keys(value).length > 0, 'No hay cambios para guardar.');
+export const adminAvailabilitySchema = availabilityQuerySchema.extend({ appointmentId: z.string().uuid().optional() });
+export const paymentAppointmentSchema = z.object({ appointmentId: z.string().uuid() }).strict();
 
 export type BookingInput = z.infer<typeof bookingSchema>;

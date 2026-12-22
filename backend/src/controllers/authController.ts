@@ -1,51 +1,46 @@
-import { Request, Response, NextFunction } from 'express';
+﻿import { Request, Response, NextFunction } from 'express';
+import { SessionPortal } from '@prisma/client';
 import * as authService from '../services/authService';
-import { clearSessionCookie, setSessionCookie } from '../utils/sessionCookie';
-import { invalidateActiveUserCache } from '../middlewares/authMiddleware';
+import { clearSessionCookie, getSessionToken, setSessionCookie } from '../utils/sessionCookie';
+import { revokeSession } from '../services/sessionService';
+import { AuthenticatedRequest } from '../middlewares/authMiddleware';
 
-export const register = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+export const register = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const result = await authService.register(req.body);
-    setSessionCookie(res, result.token);
+    setSessionCookie(res, result.token, 'CUSTOMER');
     res.status(201).json({ user: result.user });
-  } catch (error: any) {
-    res.status(400).json({ message: error.message });
-  }
+  } catch (error) { next(error); }
 };
 
-export const login = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+export const login = (portal: SessionPortal) => async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const result = await authService.login(req.body);
-    setSessionCookie(res, result.token);
-    res.status(200).json({ user: result.user });
-  } catch (error: any) {
-    res.status(401).json({ message: error.message });
-  }
+    const result = await authService.login(req.body, portal);
+    const previous = getSessionToken(req, portal);
+    if (previous) await revokeSession(previous, portal);
+    setSessionCookie(res, result.token, portal);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.json({ user: result.user });
+  } catch (error) { next(error); }
 };
 
-export const logout = (_req: Request, res: Response): void => {
-  clearSessionCookie(res);
-  res.status(204).send();
-};
-
-export const getMe = async (req: Request, res: Response): Promise<void> => {
+export const logout = (portal: SessionPortal) => async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const userId = (req as any).user?.userId;
-    const user = await authService.getProfile(userId);
-    res.status(200).json({ success: true, data: user });
-  } catch (error: any) {
-    res.status(400).json({ success: false, message: error.message });
-  }
+    const token = getSessionToken(req, portal);
+    if (token) await revokeSession(token, portal);
+    clearSessionCookie(res, portal);
+    res.status(204).send();
+  } catch (error) { next(error); }
 };
 
-export const updateMe = async (req: Request, res: Response): Promise<void> => {
+export const getMe = (req: Request, res: Response) => {
+  const { userId, sessionId: _sessionId, ...user } = (req as AuthenticatedRequest).user!;
+  res.json({ success: true, data: { id: userId, ...user } });
+};
+
+export const updateMe = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const userId = (req as any).user?.userId;
-    const user = await authService.updateProfile(userId, req.body);
-    invalidateActiveUserCache(userId);
-    res.status(200).json({ success: true, message: 'Perfil actualizado', data: user });
-  } catch (error: any) {
-    res.status(400).json({ success: false, message: error.message });
-  }
+    const user = await authService.updateProfile((req as AuthenticatedRequest).user!.userId, req.body);
+    res.json({ success: true, message: 'Perfil actualizado', data: user });
+  } catch (error) { next(error); }
 };
-

@@ -1,6 +1,7 @@
-import prisma from '../config/prisma';
+﻿import prisma from '../config/prisma';
 import { AppointmentStatus, Prisma } from '@prisma/client';
 import { HttpError } from '../utils/httpError';
+import { issueSession } from '../services/sessionService';
 
 const limaDayRange = (date: string) => ({
   start: new Date(`${date}T00:00:00.000-05:00`),
@@ -25,6 +26,7 @@ export const findAppointmentsByCustomer = async (customerId: string) => {
     where: { customerId },
     orderBy: { date: 'desc' },
     include: {
+      payments: { orderBy: { createdAt: 'desc' }, select: { id: true, method: true, status: true, amount: true } },
       service: true,
       barber: {
         select: {
@@ -52,6 +54,14 @@ export const createAppointmentWithTransaction = async (data: CreateAppointmentDT
           select: { id: true },
         });
         if (conflict) throw new HttpError(409, 'El barbero seleccionado ya tiene una cita reservada en ese horario. Por favor elige otro horario.');
+
+        const [barber, service, existingCustomer] = await Promise.all([
+          tx.user.findFirst({ where: { id: data.barberId, role: 'BARBER', isActive: true }, select: { id: true } }),
+          tx.service.findFirst({ where: { id: data.serviceId, isActive: true }, select: { price: true, duration: true } }),
+          data.customerId ? tx.user.findFirst({ where: { id: data.customerId, role: 'CUSTOMER', isActive: true }, select: { id: true } }) : Promise.resolve(null),
+        ]);
+        if (!barber || (data.customerId && !existingCustomer) || !service) throw new HttpError(409, 'El servicio o las cuentas seleccionadas no están disponibles.');
+        if (service.duration !== data.durationMinutes || Number(service.price) !== Number(data.priceAtBooking)) throw new HttpError(409, 'El servicio cambió. Actualiza el catálogo para revisar el precio y duración.');
 
         const customer = data.newCustomer ? await tx.user.create({ data: data.newCustomer }) : null;
         const customerId = customer?.id ?? data.customerId;
@@ -87,7 +97,8 @@ export const createAppointmentWithTransaction = async (data: CreateAppointmentDT
             },
           },
         });
-        return { appointment, customer };
+        const sessionToken = customer ? await issueSession(customer.id, 'CUSTOMER', tx) : undefined;
+        return { appointment, customer, sessionToken };
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     } catch (error: any) {
       if (error.code === 'P2034' && attempt === 0) continue;
@@ -104,35 +115,18 @@ export const createAppointmentWithTransaction = async (data: CreateAppointmentDT
 };
 
 export const cancelAppointment = async (appointmentId: string, customerId?: string) => {
-  // Only active appointments can be canceled; completed work is immutable.
-  const result = await prisma.appointment.updateMany({
-    where: {
-      id: appointmentId,
-      ...(customerId ? { customerId } : {}),
-      status: { in: ['PENDING', 'CONFIRMED'] },
-    },
-    data: { status: 'CANCELED' },
-  });
-
-  if (result.count === 0) {
-    const existing = await prisma.appointment.findUnique({
-      where: { id: appointmentId },
-    });
-    if (!existing) {
-      throw new Error('La cita no existe.');
+  return prisma.$transaction(async (tx) => {
+    const existing = await tx.appointment.findUnique({ where: { id: appointmentId } });
+    if (!existing) throw new HttpError(404, 'La cita no existe.');
+    if (customerId && existing.customerId !== customerId) throw new HttpError(403, 'No tienes permiso para cancelar esta cita.');
+    if (existing.status === 'COMPLETED') throw new HttpError(409, 'Una cita completada ya no puede cancelarse.');
+    if (existing.status !== 'CANCELED') {
+      const result = await tx.appointment.updateMany({ where: { id: appointmentId, status: { in: ['PENDING','CONFIRMED'] } }, data: { status: 'CANCELED' } });
+      if (result.count !== 1) throw new HttpError(409, 'La cita cambió. Actualiza la información.');
     }
-    if (existing.status === 'CANCELED') {
-      return existing;
-    }
-    if (existing.status === 'COMPLETED') {
-      throw new Error('Una cita completada ya no puede cancelarse.');
-    }
-    if (customerId && existing.customerId !== customerId) {
-      throw new Error('No tienes permiso para cancelar esta cita.');
-    }
-  }
-
-  return { id: appointmentId, status: 'CANCELED' };
+    await tx.payment.updateMany({ where: { appointmentId, method: 'ONLINE', status: 'APPROVED' }, data: { status: 'REFUND_REVIEW' } });
+    return { id: appointmentId, status: 'CANCELED' };
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 };
 
 export const findConflictingAppointment = async (
@@ -163,12 +157,14 @@ export const findOccupiedBarberIds = async (barberIds: string[], slotStart: Date
 
 export const findAppointmentsForAvailability = async (
   date: Date,
-  barberIds: string[]
+  barberIds: string[],
+  excludeAppointmentId?: string
 ) => {
   const dayEnd = new Date(date.getTime() + 24 * 60 * 60 * 1000);
   return prisma.appointment.findMany({
     where: {
       barberId: { in: barberIds },
+      ...(excludeAppointmentId ? { id: { not: excludeAppointmentId } } : {}),
       status: { not: 'CANCELED' },
       date: { lt: dayEnd },
       endAt: { gt: date },
@@ -181,8 +177,8 @@ export const findAppointmentsForAvailability = async (
   });
 };
 
-export const findAppointmentStatus = (appointmentId: string) =>
-  prisma.appointment.findUnique({ where: { id: appointmentId }, select: { status: true } });
+export const findAppointmentStatus = (appointmentId: string, barberId?: string) =>
+  prisma.appointment.findFirst({ where: { id: appointmentId, ...(barberId ? { barberId } : {}) }, select: { status: true } });
 
 export interface FindAppointmentsFilter {
   startDate?: string | Date;
@@ -237,6 +233,7 @@ export const findAppointments = async (filters: FindAppointmentsFilter = {}) => 
     skip,
     orderBy: [{ date: filters.order || 'desc' }, { id: 'asc' }],
     include: {
+      payments: { orderBy: { createdAt: 'desc' }, select: { id: true, method: true, status: true, amount: true } },
       service: true,
       barber: {
         select: {
@@ -417,10 +414,11 @@ export const updateAppointmentStatus = async (
   barberId: string,
   newStatus: AppointmentStatus,
   userRole: string,
-  notes?: string
+  notes?: string,
+  expectedStatus?: AppointmentStatus
 ) => {
   const existing = await prisma.appointment.findUnique({
-    where: { id: appointmentId },
+    where: { id: appointmentId, ...(expectedStatus ? { status: expectedStatus } : {}), ...(userRole === 'BARBER' ? { barberId } : {}) },
     include: {
       service: true,
       customer: {
@@ -436,18 +434,19 @@ export const updateAppointmentStatus = async (
   });
 
   if (!existing) {
-    throw new Error('La cita no existe.');
+    throw new HttpError(409, 'La cita cambió. Actualiza la agenda.');
   }
 
   if (userRole !== 'OWNER' && userRole !== 'ADMIN' && existing.barberId !== barberId) {
-    throw new Error('No tienes permisos para modificar el estado de esta cita.');
+    throw new HttpError(403, 'No tienes permisos para modificar el estado de esta cita.');
   }
 
   return prisma.appointment.update({
-    where: { id: appointmentId },
+    where: { id: appointmentId, ...(expectedStatus ? { status: expectedStatus } : {}), ...(userRole === 'BARBER' ? { barberId } : {}) },
     data: {
       status: newStatus,
       ...(notes !== undefined ? { notes } : {}),
+      ...(newStatus === 'CANCELED' ? { payments: { updateMany: { where: { method: 'ONLINE', status: 'APPROVED' }, data: { status: 'REFUND_REVIEW' } } } } : {}),
     },
     include: {
       service: true,
@@ -468,6 +467,8 @@ export const updateAppointmentStatus = async (
         },
       },
     },
+  }).catch((error: any) => {
+    if (error.code === 'P2025') throw new HttpError(409, 'La cita cambió. Actualiza la agenda.');
+    throw error;
   });
 };
-

@@ -1,9 +1,9 @@
-import { Request, Response } from 'express';
+import { Request, Response, NextFunction } from 'express';
 import * as appointmentService from '../services/appointmentService';
 import { AuthenticatedRequest } from '../middlewares/authMiddleware';
 import { setSessionCookie } from '../utils/sessionCookie';
 
-export const createAppointment = async (req: Request, res: Response): Promise<void> => {
+export const createAppointment = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
     const userId = (req as AuthenticatedRequest).user?.userId;
     const appointment = await appointmentService.createPublicAppointment(req.body, userId);
@@ -14,16 +14,10 @@ export const createAppointment = async (req: Request, res: Response): Promise<vo
       message: '¡Cita reservada con éxito!',
       data: safeAppointment,
     });
-  } catch (error: any) {
-    console.error('Error creating appointment:', error.message);
-    res.status(error.statusCode || 400).json({
-      success: false,
-      message: error.message || 'Error al procesar la reserva',
-    });
-  }
+  } catch (error) { next(error); }
 };
 
-export const getAvailability = async (req: Request, res: Response): Promise<void> => {
+export const getAvailability = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
     const availability = await appointmentService.getAvailability(res.locals.validatedQuery as {
       date: string;
@@ -32,16 +26,10 @@ export const getAvailability = async (req: Request, res: Response): Promise<void
     });
     res.setHeader('Cache-Control', 'private, no-store');
     res.status(200).json({ success: true, data: availability });
-  } catch (error: any) {
-    console.error('Error fetching appointment availability:', error.message);
-    res.status(error.statusCode || 400).json({
-      success: false,
-      message: error.message || 'Error al obtener disponibilidad',
-    });
-  }
+  } catch (error) { next(error); }
 };
 
-export const getAppointments = async (req: Request, res: Response): Promise<void> => {
+export const getAppointments = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
     const { startDate, endDate, limit, page, barberId, customerId, status, order } = req.query;
 
@@ -60,16 +48,10 @@ export const getAppointments = async (req: Request, res: Response): Promise<void
       success: true,
       data: appointments,
     });
-  } catch (error: any) {
-    console.error('Error fetching appointments:', error.message);
-    res.status(500).json({
-      success: false,
-      message: error.message || 'Error al obtener citas',
-    });
-  }
+  } catch (error) { next(error); }
 };
 
-export const getMyAppointments = async (req: Request, res: Response): Promise<void> => {
+export const getMyAppointments = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
     const userId = (req as any).user?.userId;
     const appointments = await appointmentService.getMyAppointments(userId);
@@ -77,16 +59,10 @@ export const getMyAppointments = async (req: Request, res: Response): Promise<vo
       success: true,
       data: appointments,
     });
-  } catch (error: any) {
-    console.error('Error fetching my appointments:', error.message);
-    res.status(400).json({
-      success: false,
-      message: error.message || 'Error al obtener tus citas',
-    });
-  }
+  } catch (error) { next(error); }
 };
 
-export const cancelAppointment = async (req: Request, res: Response): Promise<void> => {
+export const cancelAppointment = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
     const userId = (req as any).user?.userId;
     const id = String(req.params.id);
@@ -96,16 +72,10 @@ export const cancelAppointment = async (req: Request, res: Response): Promise<vo
       message: 'Cita cancelada con éxito',
       data: appointment,
     });
-  } catch (error: any) {
-    console.error('Error canceling appointment:', error.message);
-    res.status(400).json({
-      success: false,
-      message: error.message || 'Error al cancelar la cita',
-    });
-  }
+  } catch (error) { next(error); }
 };
 
-export const getBarberAppointments = async (req: Request, res: Response): Promise<void> => {
+export const getBarberAppointments = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
     const user = (req as any).user;
     const { barberId, date, startDate, endDate, status } = req.query;
@@ -126,16 +96,10 @@ export const getBarberAppointments = async (req: Request, res: Response): Promis
       success: true,
       data: appointments,
     });
-  } catch (error: any) {
-    console.error('Error fetching barber appointments:', error.message);
-    res.status(400).json({
-      success: false,
-      message: error.message || 'Error al obtener la agenda del barbero',
-    });
-  }
+  } catch (error) { next(error); }
 };
 
-export const getBarberStats = async (req: Request, res: Response): Promise<void> => {
+export const getBarberStats = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
     const user = (req as any).user;
     const { barberId, date } = req.query;
@@ -153,16 +117,10 @@ export const getBarberStats = async (req: Request, res: Response): Promise<void>
       success: true,
       data: stats,
     });
-  } catch (error: any) {
-    console.error('Error fetching barber stats:', error.message);
-    res.status(400).json({
-      success: false,
-      message: error.message || 'Error al obtener estadísticas del barbero',
-    });
-  }
+  } catch (error) { next(error); }
 };
 
-export const updateAppointmentStatus = async (req: Request, res: Response): Promise<void> => {
+export const updateAppointmentStatus = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
     const user = (req as any).user;
     const id = String(req.params.id);
@@ -181,12 +139,6 @@ export const updateAppointmentStatus = async (req: Request, res: Response): Prom
       message: `Cita actualizada a ${status}`,
       data: updated,
     });
-  } catch (error: any) {
-    console.error('Error updating appointment status:', error.message);
-    res.status(error.statusCode || 400).json({
-      success: false,
-      message: error.message || 'Error al actualizar el estado de la cita',
-    });
-  }
+  } catch (error) { next(error); }
 };
 

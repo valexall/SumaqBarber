@@ -5,6 +5,9 @@ import {
   ExternalLink,
   ArrowRight
 } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { fetchPaymentConfig } from '../../services/paymentApi'
 
 export function BookingSuccessView({
   successData,
@@ -14,12 +17,20 @@ export function BookingSuccessView({
   time,
   onRequestClose
 }) {
+  const [onlineEnabled, setOnlineEnabled] = useState(false)
+  useEffect(() => {
+    let active = true
+    fetchPaymentConfig().then((config) => { if (active) setOnlineEnabled(Boolean(config?.onlineEnabled)) }).catch(() => {})
+    return () => { active = false }
+  }, [])
   return (
     <div className="booking-success-view">
       <div className="booking-success-icon-wrap">
         <CheckCircle2 size={54} className="booking-success-icon" />
         <div className="success-pulse" />
       </div>
+
+      {onlineEnabled && successData.appointment?.id && <div className="booking-fraud-alert"><div className="fraud-alert-header"><ShieldCheck size={18} /><strong>Pago opcional en línea</strong></div><p>Confirma tu cita pagando con Mercado Pago o paga presencialmente en la barbería.</p><Link className="booking-submit-btn" to={`/pago/resultado?cita=${encodeURIComponent(successData.appointment.id)}`}>Pagar en línea <ArrowRight size={16} /></Link></div>}
 
       <div className="booking-success-message">
         <span className="booking-code-pill">
@@ -33,10 +44,10 @@ export function BookingSuccessView({
       <div className="booking-fraud-alert">
         <div className="fraud-alert-header">
           <ShieldCheck size={18} className="shield-icon" />
-          <strong>Paso final: Confirma por WhatsApp</strong>
+          <strong>{onlineEnabled ? 'Pago presencial: confirma por WhatsApp' : 'Confirma por WhatsApp'}</strong>
         </div>
         <p>
-          Tu cita está pendiente de confirmación. Contacta con nuestro equipo mediante WhatsApp.
+          {onlineEnabled ? 'Si prefieres pagar en la barbería, confirma tu reserva con nuestro equipo.' : 'Tu cita está pendiente de confirmación. Contacta con nuestro equipo mediante WhatsApp.'}
         </p>
         {successData.whatsappUrl && (
           <a

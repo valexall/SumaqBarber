@@ -12,6 +12,11 @@ export const invalidateBarbersCache = (): void => {
   lastBarbersFetch = 0;
 };
 
+export const invalidateServicesCache = (): void => {
+  cachedServices = null;
+  lastServicesFetch = 0;
+};
+
 export const getServices = async () => {
   const now = Date.now();
   if (cachedServices && now - lastServicesFetch < CACHE_TTL_MS) {

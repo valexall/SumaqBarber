@@ -103,6 +103,8 @@ skills-lock.json
 *.sqlite3-journal
 uploads/
 */uploads/
+backups/
+*/backups/
 
 # ── Logs ──────────────────────────────────
 logs/

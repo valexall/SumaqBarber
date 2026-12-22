@@ -1,10 +1,15 @@
 import prisma from '../config/prisma';
-import { Role } from '@prisma/client';
+import { Prisma, Role } from '@prisma/client';
 import bcrypt from 'bcrypt';
 import { normalizePhone } from '../utils/normalize';
 import * as appointmentRepository from '../repositories/appointmentRepository';
 import * as serviceService from './serviceService';
-import { invalidateActiveUserCache } from '../middlewares/authMiddleware';
+import { revokeUserSessions } from './sessionService';
+import { HttpError } from '../utils/httpError';
+import { createCustomerAccount } from './authService';
+
+export type DirectoryState = 'active' | 'archived' | 'all';
+const stateWhere = (state: DirectoryState) => state === 'all' ? {} : { isActive: state === 'active' };
 
 export interface CreateBarberInput {
   firstName: string;
@@ -34,9 +39,9 @@ export const invalidateDashboardCache = (): void => {
   summaryRevision += 1;
 };
 
-export const listBarbers = async () => {
+export const listBarbers = async (state: DirectoryState = 'active') => {
   const barbers = await prisma.user.findMany({
-    where: { role: Role.BARBER, isActive: true },
+    where: { role: Role.BARBER, ...stateWhere(state) },
     select: {
       id: true,
       firstName: true,
@@ -44,6 +49,7 @@ export const listBarbers = async () => {
       email: true,
       phone: true,
       role: true,
+      isActive: true,
       createdAt: true,
       barberProfile: {
         select: {
@@ -67,6 +73,7 @@ export const listBarbers = async () => {
     email: b.email,
     phone: b.phone,
     role: b.role,
+    isActive: b.isActive,
     bio: b.barberProfile?.bio || '',
     experience: b.barberProfile?.experience || 0,
     totalAppointments: b._count.appointmentsAsBarber,
@@ -177,36 +184,47 @@ export const updateBarber = async (id: string, input: Partial<CreateBarberInput>
 
   invalidateDashboardCache();
   serviceService.invalidateBarbersCache();
+  if (input.password) await revokeUserSessions(id);
   return updated;
 };
 
-export const deleteBarber = async (id: string) => {
-  const user = await prisma.user.findUnique({
-    where: { id },
-    include: { _count: { select: { appointmentsAsBarber: true } } },
-  });
-
-  if (!user || user.role !== Role.BARBER) {
-    throw new Error('Barbero no encontrado.');
+export const setAccountActive = async (id: string, role: 'BARBER' | 'CUSTOMER', isActive: boolean) => {
+  try {
+    const updated = await prisma.$transaction(async (tx) => {
+      const user = await tx.user.findFirst({ where: { id, role }, select: { id: true } });
+      if (!user) throw new HttpError(404, 'La cuenta no existe.');
+      if (!isActive) {
+        const active = await tx.appointment.count({ where: {
+          ...(role === 'BARBER' ? { barberId: id } : { customerId: id }),
+          status: { in: ['PENDING', 'CONFIRMED'] },
+        } });
+        if (active) throw new HttpError(409, 'Resuelve primero las citas pendientes o confirmadas de esta cuenta.');
+        await tx.session.updateMany({ where: { userId: id, revokedAt: null }, data: { revokedAt: new Date() } });
+      }
+      return tx.user.update({ where: { id }, data: { isActive }, select: { id: true, isActive: true } });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    invalidateDashboardCache();
+    if (role === 'BARBER') serviceService.invalidateBarbersCache();
+    return updated;
+  } catch (error: any) {
+    if (error.code === 'P2034') throw new HttpError(409, 'La agenda cambió. Actualiza los datos e intenta nuevamente.');
+    throw error;
   }
-
-  await prisma.user.update({ where: { id }, data: { isActive: false } });
-  invalidateActiveUserCache(id);
-  invalidateDashboardCache();
-  serviceService.invalidateBarbersCache();
-  return { success: true, message: 'Barbero desactivado; su historial se conservó.' };
 };
 
-export const listCustomers = async () => {
+export const deleteBarber = (id: string) => setAccountActive(id, 'BARBER', false);
+
+export const listCustomers = async (state: DirectoryState = 'active') => {
   const [customers, completed, canceled] = await Promise.all([
     prisma.user.findMany({
-      where: { role: Role.CUSTOMER },
+      where: { role: Role.CUSTOMER, ...stateWhere(state) },
       select: {
         id: true,
         firstName: true,
         lastName: true,
         email: true,
         phone: true,
+        isActive: true,
         createdAt: true,
         _count: { select: { appointmentsAsCustomer: true } },
         appointmentsAsCustomer: {
@@ -249,6 +267,7 @@ export const listCustomers = async () => {
     lastName: customer.lastName,
     email: customer.email,
     phone: customer.phone,
+    isActive: customer.isActive,
     totalAppointments: customer._count.appointmentsAsCustomer,
     completedAppointments: completedByCustomer.get(customer.id)?.count || 0,
     canceledAppointments: canceledByCustomer.get(customer.id) || 0,
@@ -256,6 +275,40 @@ export const listCustomers = async () => {
     lastAppointment: customer.appointmentsAsCustomer[0]?.date || null,
     createdAt: customer.createdAt,
   }));
+};
+
+export const createCustomer = async (data: Parameters<typeof createCustomerAccount>[0]) => {
+  const customer = await createCustomerAccount(data);
+  invalidateDashboardCache();
+  return customer;
+};
+
+export const updateCustomer = async (id: string, input: { firstName?: string; lastName?: string; email?: string; phone?: string }) => {
+  const user = await prisma.user.findFirst({ where: { id, role: Role.CUSTOMER }, select: { id: true } });
+  if (!user) throw new HttpError(404, 'Cliente no encontrado.');
+  const customer = await prisma.user.update({ where: { id }, data: {
+    ...input, ...(input.phone !== undefined ? { phone: input.phone ? normalizePhone(input.phone) : null } : {}),
+  }, select: { id: true, firstName: true, lastName: true, email: true, phone: true, isActive: true } });
+  invalidateDashboardCache();
+  return customer;
+};
+
+type ServiceInput = { name: string; description?: string; price: number; duration: number };
+
+export const listServices = (state: DirectoryState = 'active') => prisma.service.findMany({ where: stateWhere(state), orderBy: { name: 'asc' } });
+
+export const createService = async (data: ServiceInput) => {
+  const service = await prisma.service.create({ data });
+  serviceService.invalidateServicesCache();
+  invalidateDashboardCache();
+  return service;
+};
+
+export const updateService = async (id: string, data: Partial<ServiceInput> & { isActive?: boolean }) => {
+  const service = await prisma.service.update({ where: { id }, data });
+  serviceService.invalidateServicesCache();
+  invalidateDashboardCache();
+  return service;
 };
 
 export const getDashboardData = async () => {

@@ -25,6 +25,29 @@ enum AppointmentStatus {
   CANCELED
 }
 
+enum SessionPortal {
+  CUSTOMER
+  BARBER
+  ADMIN
+}
+
+enum PaymentMethod {
+  ONLINE
+  PRESENCIAL
+}
+
+enum PaymentStatus {
+  CREATING
+  PENDING
+  APPROVED
+  FAILED
+  CANCELED
+  REFUND_REVIEW
+  REFUND_PENDING
+  REFUNDED
+  REVIEW
+}
+
 model User {
   id        String   @id @default(uuid())
   email     String   @unique
@@ -41,8 +64,23 @@ model User {
   barberProfile BarberProfile?
   appointmentsAsCustomer Appointment[] @relation("CustomerAppointments")
   appointmentsAsBarber   Appointment[] @relation("BarberAppointments")
+  sessions Session[]
 
   @@index([role, isActive])
+}
+
+model Session {
+  id        String        @id @default(uuid())
+  tokenHash String        @unique
+  portal    SessionPortal
+  userId    String
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime      @db.Timestamptz(3)
+  revokedAt DateTime?     @db.Timestamptz(3)
+  createdAt DateTime      @default(now())
+
+  @@index([userId, portal])
+  @@index([expiresAt])
 }
 
 model BarberProfile {
@@ -89,9 +127,32 @@ model Appointment {
   
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+  payments    Payment[]
 
   @@index([barberId, date, status])
   @@index([customerId, date])
   @@index([serviceId])
   @@index([status, date])
+}
+
+model Payment {
+  id                String        @id @default(uuid())
+  appointmentId     String
+  appointment       Appointment   @relation(fields: [appointmentId], references: [id])
+  method            PaymentMethod
+  status            PaymentStatus @default(CREATING)
+  amount            Decimal       @db.Decimal(10, 2)
+  currency          String        @default("PEN")
+  providerOrderId    String?       @unique
+  checkoutUrl       String?
+  requestBody       Json?
+  refundKey         String?       @unique
+  providerUpdatedAt DateTime?     @db.Timestamptz(3)
+  paidAt            DateTime?     @db.Timestamptz(3)
+  refundedAt        DateTime?     @db.Timestamptz(3)
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  @@index([appointmentId, createdAt])
+  @@index([status, createdAt])
 }

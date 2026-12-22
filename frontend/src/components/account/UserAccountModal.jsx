@@ -26,8 +26,7 @@ export function UserAccountModal({
   onLogin,
   onLogout,
   onUpdateUser,
-  onOpenBooking,
-  onOpenBarber
+  onOpenBooking
 }) {
   const [activeTab, setActiveTab] = useState('appointments')
 
@@ -108,29 +107,16 @@ export function UserAccountModal({
     }
   }
 
-  const handleLogoutClick = () => {
-    setAppointments([])
-    setEditFirstName('')
-    setEditLastName('')
-    setEditPhone('')
-    setErrorMsg('')
-    setSuccessMsg('')
-    setActiveTab('appointments')
-    onLogout?.()
-    handleRequestClose()
+  const handleLogoutClick = async () => {
+    try { await onLogout?.(); handleRequestClose() }
+    catch (error) { setErrorMsg(error.message || 'No se pudo cerrar la sesión. Reintenta.') }
   }
 
   const initials = currentUser
     ? `${currentUser.firstName?.[0] || 'U'}${currentUser.lastName?.[0] || ''}`.toUpperCase()
     : 'U'
 
-  const roleBadgeLabel = currentUser
-    ? currentUser.role === 'BARBER'
-      ? 'MASTER BARBER / SUMAQ STAFF'
-      : currentUser.role === 'OWNER' || currentUser.role === 'ADMIN'
-      ? 'ADMINISTRADOR / OWNER'
-      : 'CLIENTE / SUMAQ'
-    : 'PORTAL CLIENTES SUMAQ'
+  const roleBadgeLabel = currentUser ? 'CLIENTE / SUMAQ' : 'PORTAL CLIENTES SUMAQ'
 
   return (
     <section className="account-page" aria-labelledby="account-modal-title">
@@ -141,7 +127,6 @@ export function UserAccountModal({
           roleBadgeLabel={roleBadgeLabel}
           initials={initials}
           onRequestClose={handleRequestClose}
-          onOpenBarber={onOpenBarber}
         />
 
         {!currentUser ? (

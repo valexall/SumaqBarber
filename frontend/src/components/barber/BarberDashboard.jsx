@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense } from 'react'
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import {
   fetchBarberAppointments,
   fetchBarberStats,
@@ -9,8 +9,6 @@ import { BarberToolbar } from './BarberToolbar'
 import { BarberKpiGrid } from './BarberKpiGrid'
 import { BarberAppointmentsFeed } from './BarberAppointmentsFeed'
 import { BarberCancelModal } from './BarberCancelModal'
-const BarbersManagementTab = lazy(() => import('../admin/BarbersManagementTab').then((module) => ({ default: module.BarbersManagementTab })))
-const CustomersManagementTab = lazy(() => import('../admin/CustomersManagementTab').then((module) => ({ default: module.CustomersManagementTab })))
 import './BarberDashboard.css'
 
 const toLocalDateString = (date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima', year: 'numeric', month: '2-digit', day: '2-digit' }).format(date)
@@ -21,8 +19,7 @@ const getTomorrowStr = () => {
   return toLocalDateString(d)
 }
 
-export function BarberDashboard({ currentUser, onLogout, onBackToSite, adminPortalUrl }) {
-  const [activeSection, setActiveSection] = useState('AGENDA')
+export function BarberDashboard({ currentUser, onLogout, onBackToSite }) {
   const [todayStr] = useState(getTodayStr)
   const [tomorrowStr] = useState(getTomorrowStr)
   const [selectedDate, setSelectedDate] = useState(getTodayStr)
@@ -56,7 +53,6 @@ export function BarberDashboard({ currentUser, onLogout, onBackToSite, adminPort
   const inFlight = useRef(null)
   const toastTimer = useRef(null)
   const currentDate = useRef(selectedDate)
-  const canManageHere = ['OWNER', 'ADMIN'].includes(currentUser?.role) && !adminPortalUrl
 
   const showToast = useCallback((message, type = 'success') => {
     setToast({ message, type })
@@ -104,7 +100,6 @@ export function BarberDashboard({ currentUser, onLogout, onBackToSite, adminPort
   )
 
   useEffect(() => {
-    if (activeSection !== 'AGENDA') return
     const timer = setTimeout(() => {
       loadData(selectedDate)
     }, 0)
@@ -112,7 +107,7 @@ export function BarberDashboard({ currentUser, onLogout, onBackToSite, adminPort
     const interval = setInterval(refresh, 30000)
     document.addEventListener('visibilitychange', refresh)
     return () => { clearTimeout(timer); clearInterval(interval); document.removeEventListener('visibilitychange', refresh); requestVersion.current += 1; inFlight.current = null }
-  }, [loadData, selectedDate, activeSection])
+  }, [loadData, selectedDate])
 
   const handleRefresh = () => {
     loadData(selectedDate, true)
@@ -234,23 +229,9 @@ export function BarberDashboard({ currentUser, onLogout, onBackToSite, adminPort
         onRefresh={handleRefresh}
         onLogout={onLogout}
         onBackToSite={onBackToSite}
-        activeSection={activeSection}
-        setActiveSection={setActiveSection}
-        adminPortalUrl={adminPortalUrl}
-        canManageHere={canManageHere}
       />
 
       <main className="barber-os-content">
-        {canManageHere && activeSection === 'BARBERS' && (
-          <Suspense fallback={<p>Cargando equipo…</p>}><BarbersManagementTab showToast={showToast} currentUser={currentUser} /></Suspense>
-        )}
-
-        {canManageHere && activeSection === 'CUSTOMERS' && (
-          <Suspense fallback={<p>Cargando clientes…</p>}><CustomersManagementTab showToast={showToast} /></Suspense>
-        )}
-
-        {activeSection === 'AGENDA' && (
-          <>
             <div className="barber-page-heading"><h1>Mi agenda.</h1><p>Organiza tu jornada y atiende tus próximas citas.</p></div>
             {nextAppointment && <div className="barber-next"><div><span>Próxima cita</span><strong>{nextAppointment.customer?.firstName} {nextAppointment.customer?.lastName}</strong><small>{nextAppointment.service?.name}</small></div><b>{new Date(nextAppointment.date).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Lima' })}</b></div>}
             <BarberToolbar
@@ -280,8 +261,6 @@ export function BarberDashboard({ currentUser, onLogout, onBackToSite, adminPort
               onStatusChange={handleStatusChange}
               onOpenCancel={setCancelModalItem}
             />
-          </>
-        )}
       </main>
 
       <BarberCancelModal

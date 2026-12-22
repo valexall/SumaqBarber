@@ -1,0 +1,9 @@
+﻿.barber-access { min-height:100svh; display:grid; place-items:center; padding:24px; background:var(--bg); }
+.barber-access-card { width:min(100%,460px); padding:clamp(25px,5vw,42px); background:var(--surface); border:1px solid var(--line); border-radius:14px; }
+.barber-access-card h1 { font-size:clamp(1.9rem,6vw,3rem); font-weight:600; letter-spacing:-.055em; line-height:1.1; margin:30px 0 10px; }
+.barber-access-card p { color:var(--muted); font-size:.9rem; line-height:1.6; margin:0 0 25px; }
+.barber-access-card form { display:grid; gap:16px; }
+.barber-access-card label { display:grid; gap:7px; color:var(--muted); font-size:.85rem; }
+.barber-access-card input { background:var(--bg); color:var(--ink); border:1px solid var(--line); border-radius:8px; min-height:46px; padding:10px 12px; width:100%; }
+.barber-access-card .barber-access-error { margin:0; color:#ffc0c0; }
+.barber-access-card > .error-secondary { margin-top:16px; width:100%; }

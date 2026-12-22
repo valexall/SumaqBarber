@@ -9,7 +9,7 @@ const booking = {
 };
 const newCustomer = { firstName: 'Ana', lastName: 'Quispe', email: 'ana@example.com', password: 'hashed' };
 
-test('guest account and appointment are created inside the same serializable transaction', async () => {
+test('guest account, appointment and session are created inside the same serializable transaction', async () => {
   const events: string[] = [];
   const customer = { ...newCustomer, id: 'customer' };
   const client = { $transaction: async (callback: Function, options: { isolationLevel: string }) => {
@@ -25,13 +25,16 @@ test('guest account and appointment are created inside the same serializable tra
           return { id: 'appointment' };
         },
       },
-      user: { create: async () => { events.push('customer'); return customer; } },
+      user: { findFirst: async () => ({ id: 'barber' }), create: async () => { events.push('customer'); return customer; } },
+      service: { findFirst: async () => ({ price: 55, duration: 45 }) },
+      session: { create: async ({ data }: any) => { events.push('session'); assert.equal(data.userId, customer.id); assert.equal(data.portal, 'CUSTOMER'); } },
     });
   } } as unknown as TransactionClient;
   const result = await createAppointmentWithTransaction({ ...booking, newCustomer }, client);
-  assert.deepEqual(events, ['transaction', 'customer', 'appointment']);
+  assert.deepEqual(events, ['transaction', 'customer', 'appointment', 'session']);
   assert.equal(result.customer?.id, customer.id);
   assert.equal(result.appointment.id, 'appointment');
+  assert.ok(result.sessionToken);
 });
 
 test('a conflicting slot rejects the booking before creating a guest account', async (t) => {

@@ -1,7 +1,9 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
-import { CalendarDays, ChevronRight, LayoutDashboard, LogOut, Menu, Scissors, Users, UserRound, X, ArrowUpRight } from 'lucide-react'
+import { CalendarDays, ChevronRight, LayoutDashboard, LogOut, Menu, Scissors, Users, UserRound, X, ArrowUpRight, CreditCard } from 'lucide-react'
 import { getProfile, login, logout } from './services/api'
+import { AppErrorBoundary, ErrorPage, OfflineGate } from './ErrorPage'
+import './ErrorPage.css'
 
 const Pages = lazy(() => import('./AdminPages'))
 const staffRoles = ['OWNER', 'ADMIN']
@@ -11,10 +13,11 @@ const routes = [
   { to: '/team', label: 'Equipo', icon: Users },
   { to: '/customers', label: 'Clientes', icon: UserRound },
   { to: '/services', label: 'Servicios', icon: Scissors },
+  { to: '/payments', label: 'Pagos', icon: CreditCard },
 ]
 
 function Brand() {
-  return <div className="brand-lockup"><span className="brand-mark"><Scissors size={21} /></span><span>SUMAQ<small>BARBER</small></span></div>
+  return <div className="brand-lockup"><img src="/brand.svg" width="44" height="44" alt="" /><span>SUMAQ<small>BARBER</small></span></div>
 }
 
 function LoginPage({ onLogin }) {
@@ -33,7 +36,6 @@ function LoginPage({ onLogin }) {
     try {
       const user = await login(credential, password)
       if (!staffRoles.includes(user?.role)) {
-        await logout()
         throw new Error('Esta cuenta no tiene acceso administrativo.')
       }
       onLogin(user)
@@ -64,7 +66,7 @@ function Shell({ user, onLogout, children }) {
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const title = routes.find((route) => route.to === pathname)?.label || 'Administración'
-  const handleLogout = async () => { await onLogout(); navigate('/login', { replace: true }) }
+  const handleLogout = async () => { if (await onLogout()) navigate('/login', { replace: true }) }
   const publicUrl = import.meta.env.VITE_PUBLIC_URL || (import.meta.env.DEV ? 'http://localhost:5173' : '')
   return (
     <div className="admin-shell" onKeyDown={(event) => { if (event.key === 'Escape') setOpen(false) }}>
@@ -89,23 +91,33 @@ function Shell({ user, onLogout, children }) {
   )
 }
 
-function App() {
+function AdminAccess() {
   const [user, setUser] = useState(null)
   const [checking, setChecking] = useState(true)
+  const [error, setError] = useState(null)
+  const [attempt, setAttempt] = useState(0)
+  const { pathname } = useLocation()
   useEffect(() => {
     let active = true
     const expire = () => setUser(null)
     window.addEventListener('sumaq:session-expired', expire)
     getProfile()
       .then((profile) => { if (active && staffRoles.includes(profile?.role)) setUser(profile) })
-      .catch(() => {})
+      .catch((requestError) => { if (active && requestError.status !== 401) setError(requestError) })
       .finally(() => { if (active) setChecking(false) })
     return () => { active = false; window.removeEventListener('sumaq:session-expired', expire) }
-  }, [])
-  const handleLogout = async () => { try { await logout() } finally { setUser(null) } }
+  }, [attempt])
+  const handleLogout = async () => {
+    try { await logout(); setUser(null); return true }
+    catch (requestError) { setError(requestError); return false }
+  }
+  if (pathname !== '/login' && !routes.some((route) => route.to === pathname)) return <ErrorPage code={404} />
   if (checking) return <div className="loading-screen" role="status">Verificando acceso…</div>
+  if (error) return <ErrorPage code={error.status || 503} retry={() => { setError(null); setChecking(true); setAttempt((value) => value + 1) }} />
   if (!user) return <LoginPage onLogin={setUser} />
-  return <Shell user={user} onLogout={handleLogout}><Routes>{routes.map(({ to }) => <Route key={to} path={to} element={<Pages route={to} />} />)}<Route path="*" element={<Navigate to="/" replace />} /></Routes></Shell>
+  return <Shell user={user} onLogout={handleLogout}><Routes>{routes.map(({ to }) => <Route key={to} path={to} element={<Pages route={to} />} />)}<Route path="/login" element={<Navigate to="/" replace />} /><Route path="*" element={<ErrorPage code={404} />} /></Routes></Shell>
 }
 
-export default App
+export default function App() {
+  return <OfflineGate><AppErrorBoundary><AdminAccess /></AppErrorBoundary></OfflineGate>
+}

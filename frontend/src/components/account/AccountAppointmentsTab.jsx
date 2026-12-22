@@ -9,6 +9,7 @@ import {
   Ban,
   Loader2
 } from 'lucide-react'
+import { Link } from 'react-router-dom'
 
 export function AccountAppointmentsTab({
   appointments,
@@ -139,6 +140,7 @@ export function AccountAppointmentsTab({
               )}
 
               <div className="appointment-actions">
+                {(isFuture && ['PENDING','CONFIRMED'].includes(app.status) || app.payments?.length > 0) && <Link className="account-book-btn" to={`/pago/resultado?cita=${encodeURIComponent(app.id)}`}>{app.payments?.some((payment) => payment.status === 'APPROVED') ? 'Ver pago' : 'Opciones de pago'}</Link>}
                 {app.status === 'PENDING' && (
                   <a
                     href={getWhatsAppLink(app)}

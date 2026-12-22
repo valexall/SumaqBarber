@@ -1,15 +1,11 @@
 import prisma from '../config/prisma';
-import { Role } from '@prisma/client';
+import { Role, SessionPortal } from '@prisma/client';
 import bcrypt from 'bcrypt';
-import jwt from 'jsonwebtoken';
-import { JWT_SECRET } from '../config/env';
 import { normalizePhone } from '../utils/normalize';
+import { HttpError } from '../utils/httpError';
+import { issueSession, roleAllowed } from './sessionService';
 
-export const generateToken = (userId: string, role: string) => {
-  return jwt.sign({ userId, role }, JWT_SECRET, { expiresIn: '14d' });
-};
-
-export const register = async (data: {
+export const createCustomerAccount = async (data: {
   email: string;
   password: string;
   firstName: string;
@@ -23,7 +19,7 @@ export const register = async (data: {
     where: { email: normalizedEmail },
   });
   if (existingByEmail) {
-    throw new Error('Ya existe una cuenta con este correo electrónico. Por favor inicia sesión.');
+    throw new HttpError(409, 'Ya existe una cuenta con este correo electrónico. Por favor inicia sesión.');
   }
 
   const normalizedPhone = phone ? normalizePhone(phone) : undefined;
@@ -32,7 +28,7 @@ export const register = async (data: {
       where: { phone: normalizedPhone },
     });
     if (existingByPhone) {
-      throw new Error('Ya existe una cuenta con este teléfono. Por favor inicia sesión.');
+      throw new HttpError(409, 'Ya existe una cuenta con este teléfono. Por favor inicia sesión.');
     }
   }
 
@@ -49,18 +45,21 @@ export const register = async (data: {
     },
   });
 
-  const token = generateToken(user.id, user.role);
   const { password: _, ...userWithoutPassword } = user;
-
-  return { user: userWithoutPassword, token };
+  return userWithoutPassword;
 };
 
-export const login = async (data: { email?: string; credential?: string; password: string }) => {
+export const register = async (data: Parameters<typeof createCustomerAccount>[0]) => {
+  const user = await createCustomerAccount(data);
+  return { user, token: await issueSession(user.id, 'CUSTOMER') };
+};
+
+export const login = async (data: { email?: string; credential?: string; password: string }, portal: SessionPortal) => {
   const { password } = data;
   const credential = (data.email || data.credential || '').trim();
 
   if (!credential || !password) {
-    throw new Error('Por favor ingresa tu correo/teléfono y contraseña.');
+    throw new HttpError(400, 'Por favor ingresa tu correo/teléfono y contraseña.');
   }
 
   // Si hay @ buscar por email unique; si no, por phone indexado (no OR ciego)
@@ -73,16 +72,15 @@ export const login = async (data: { email?: string; credential?: string; passwor
         where: { phone: normalizePhone(credential) },
       });
 
-  if (!user) throw new Error('Credenciales incorrectas.');
-
-  if (!user.isActive) {
-    throw new Error('Esta cuenta está desactivada. Contacta al administrador.');
-  }
+  if (!user) throw new HttpError(401, 'Credenciales incorrectas.');
 
   const isPasswordValid = await bcrypt.compare(password, user.password);
-  if (!isPasswordValid) throw new Error('Credenciales incorrectas.');
+  if (!isPasswordValid) throw new HttpError(401, 'Credenciales incorrectas.');
+  if (!user.isActive || !roleAllowed(portal, user.role)) {
+    throw new HttpError(403, 'Esta cuenta no tiene acceso a este portal.');
+  }
 
-  const token = generateToken(user.id, user.role);
+  const token = await issueSession(user.id, portal);
   const { password: _, ...userWithoutPassword } = user;
 
   return { user: userWithoutPassword, token };

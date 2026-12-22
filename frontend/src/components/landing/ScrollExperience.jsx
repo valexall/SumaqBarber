@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ArrowDown, ArrowRight, Clock3, MapPin, Scissors } from 'lucide-react'
+import { ArrowDown, ArrowRight, Clock3, MapPin } from 'lucide-react'
 import { fetchServices } from '../../services/api'
 import { getServiceImage } from './serviceImages'
 import './ScrollExperience.css'
@@ -80,7 +80,7 @@ export function ScrollExperience({ onOpenBooking }) {
         <div><h2 id="visit-title">Nos vemos en Lima.</h2><p>Centro Histórico · Lun–Sáb, 9:00–20:00</p></div>
         <button type="button" className="landing-primary" onClick={() => onOpenBooking()}>Elegir fecha y hora <ArrowRight size={18} /></button>
       </section>
-      <footer className="site-footer"><a href="#inicio" className="footer-brand"><Scissors size={18} /> SUMAQ BARBER</a><span>© {new Date().getFullYear()} Sumaq Barber</span><a href="#visitanos">Visítanos</a></footer>
+      <footer className="site-footer"><a href="#inicio" className="footer-brand"><img src="/brand.svg" width="26" height="26" alt="" /> SUMAQ BARBER</a><span>© {new Date().getFullYear()} Sumaq Barber</span><a href="#visitanos">Visítanos</a></footer>
     </div>
   )
 }

@@ -5,6 +5,7 @@
     { "source": "/appointments", "destination": "/index.html" },
     { "source": "/team", "destination": "/index.html" },
     { "source": "/customers", "destination": "/index.html" },
-    { "source": "/services", "destination": "/index.html" }
+    { "source": "/services", "destination": "/index.html" },
+    { "source": "/payments", "destination": "/index.html" }
   ]
 }

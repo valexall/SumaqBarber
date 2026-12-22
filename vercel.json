@@ -3,6 +3,8 @@
   "rewrites": [
     { "source": "/reservar", "destination": "/index.html" },
     { "source": "/cuenta", "destination": "/index.html" },
+    { "source": "/barbero/login", "destination": "/index.html" },
+    { "source": "/pago/resultado", "destination": "/index.html" },
     {
       "source": "/barbero",
       "destination": "/index.html"

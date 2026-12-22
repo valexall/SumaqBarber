@@ -46,7 +46,7 @@ export function BookingModal({ onClose, currentUser, onLogin, initialServiceId =
 
   useEffect(() => {
     let active = true
-    Promise.all([fetchServices(), fetchBarbers()])
+    Promise.all([fetchServices(catalogRetry > 0), fetchBarbers()])
       .then(([catalog, team]) => {
         if (!active) return
         setServices(catalog)
@@ -133,6 +133,8 @@ export function BookingModal({ onClose, currentUser, onLogin, initialServiceId =
     try {
       const result = await createAppointment({
         serviceId: selectedServiceId,
+        expectedPrice: Number(selectedService.price),
+        expectedDuration: selectedService.duration,
         date: new Date(`${date}T${time}:00-05:00`).toISOString(),
         customerName: customerName.trim(),
         customerPhone: customerPhone.trim(),
@@ -144,7 +146,9 @@ export function BookingModal({ onClose, currentUser, onLogin, initialServiceId =
       setCustomerPassword('')
       if (!currentUser && result.user) onLogin(result.user)
     } catch (error) {
-      if (error.status === 409 && /horario|disponibilidad|cita reservada/i.test(error.message)) {
+      if (error.status === 409 && /servicio cambió/i.test(error.message)) {
+        setLoadingInitial(true); setCatalogRetry((value) => value + 1); setStep(1); resetAvailability()
+      } else if (error.status === 409 && /horario|disponibilidad|cita reservada/i.test(error.message)) {
         resetAvailability()
         setStep(2)
       }

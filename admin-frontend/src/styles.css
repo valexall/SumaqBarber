@@ -26,3 +26,4 @@
 
 @media(max-width:760px) { .sidebar { visibility:hidden; } .sidebar--open { visibility:visible; } }
 .history-stats { display:flex; justify-content:space-between; align-items:center; gap:12px; color:var(--muted); background:var(--bg); border:1px solid var(--line); padding:14px; border-radius:8px; font-size:.85rem; } .history-stats strong { color:var(--accent); font-size:1.1rem; } .history-heading { font-size:1rem; font-weight:600; margin:24px 0 10px; }
+.team-form select { color:var(--ink);background:#0b1015;border:1px solid var(--line);border-radius:7px;min-height:44px;padding:10px 12px;width:100%;font-size:.88rem; }.service-actions { margin-top:16px; }.service-card > .status { align-self:start;margin-bottom:12px; }.payment-review { color:#eec582; }.payment-approved { color:#a5e5bd; }
