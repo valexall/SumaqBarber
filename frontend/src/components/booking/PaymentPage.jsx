@@ -91,6 +91,9 @@ export default function PaymentPage() {
       <p className="payment-description">{payment?.status === 'APPROVED' ? 'Tu pago ha sido verificado y registrado.' : payment?.status === 'REFUND_REVIEW' || payment?.status === 'REFUND_PENDING' ? 'El equipo de Sumaq revisará la devolución.' : payment?.status === 'PENDING' ? 'La confirmación depende de la verificación del proveedor.' : !data.onlineEnabled ? 'Puedes pagar presencialmente. El checkout en línea aún no está habilitado.' : 'Elige pagar en línea o completar el pago en la barbería.'}</p>
       {error && <p className="payment-error" role="alert">{error.message}</p>}
       {data.onlineEnabled && <span className="payment-sandbox">Entorno de pruebas · Mercado Pago</span>}
+      {canPay && <p className="payment-description payment-sandbox-help">
+        Para realizar una prueba, abre Sumaq Barber en una ventana de incógnito, inicia sesión en tu cuenta de Sumaq y continúa esta cita. En Mercado Pago, paga como invitado con una tarjeta de prueba. <a href="https://www.mercadopago.com.pe/developers/es/docs/checkout-pro-orders/integration-test/test-purchase-with-card?scope=prod" target="_blank" rel="noopener noreferrer">Ver tarjetas de prueba</a>.
+      </p>}
       <div className="payment-actions">
         {canPay && <button className="error-primary" disabled={busy} onClick={checkout}>{payment?.status === 'PENDING' || payment?.status === 'CREATING' ? 'Continuar pago' : 'Pagar en línea'} <ArrowRight size={17} /></button>}
         {payment && <button className="error-secondary" disabled={busy} onClick={refresh}><RefreshCw size={16} /> Actualizar estado</button>}

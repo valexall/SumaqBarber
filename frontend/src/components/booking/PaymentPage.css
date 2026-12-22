@@ -7,6 +7,8 @@
 .payment-top p { margin:0 0 8px; color:var(--muted); font-size:.82rem; }.payment-top strong { font-size:2.3rem; font-weight:600; letter-spacing:-.04em; color:var(--ink); }
 .payment-status { margin:22px 0 10px; color:var(--accent); }.payment-description { line-height:1.65; color:var(--muted); margin-bottom:20px; }
 .payment-actions { display:flex; flex-wrap:wrap; gap:10px; margin-top:18px; }.payment-actions button { gap:9px; }.payment-sandbox { display:inline-block; color:var(--muted); font-size:.78rem; }
+.payment-sandbox-help { margin:8px 0 0; font-size:.84rem; }
+.payment-sandbox-help a { color:var(--accent); text-decoration:underline; }
 .payment-error { color:#ffb6bb; border:1px solid #69404a; background:#25191e; padding:13px; border-radius:8px; font-size:.85rem; }
 .payment-history { border-top:1px solid var(--line); padding:12px 0; font-size:.87rem; color:var(--muted); }.payment-card h2 { font-size:1.1rem; font-weight:600; margin-top:0; }
 
