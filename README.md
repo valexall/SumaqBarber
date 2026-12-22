@@ -67,7 +67,7 @@ El cliente puede pagar presencialmente tras reservar. Para habilitar el checkout
 | Variable | Valor |
 | --- | --- |
 | `PAYMENTS_MODE` | `sandbox` |
-| `MERCADO_PAGO_TEST_ACCESS_TOKEN` | Token de prueba, prefijo `TEST-` |
+| `MERCADO_PAGO_TEST_ACCESS_TOKEN` | Access Token del entorno Prueba (prefijo `APP_USR-` en Orders; `TEST-` en credenciales anteriores) |
 | `MERCADO_PAGO_TEST_PAYER_EMAIL` | Correo de comprador de prueba con dominio `testuser.com` |
 | `MERCADO_PAGO_WEBHOOK_SECRET` | Clave de firma del webhook |
 | `PAYMENTS_RETURN_URL` | URL HTTPS de la web pública |
@@ -75,6 +75,8 @@ El cliente puede pagar presencialmente tras reservar. Para habilitar el checkout
 Configura las notificaciones de órdenes (`orders_v2`) en Mercado Pago para la URL HTTPS de la API seguida de `/api/v1/payments/webhook/mercadopago`. La API consulta la orden y verifica su referencia, importe, moneda y estado antes de confirmar la cita. Las cancelaciones de citas pagadas requieren revisión administrativa y el reembolso se solicita desde Pagos.
 
 El valor predeterminado de `PAYMENTS_MODE` es `disabled`. Esta integración admite exclusivamente el entorno sandbox. Las credenciales deben mantenerse en el backend.
+
+Los tokens `APP_USR-` se validan contra la cuenta de Mercado Pago antes de enviar solicitudes de órdenes. La cuenta debe tener la etiqueta `test_user`. Las órdenes deben tener un identificador sandbox.
 
 ## Verificación
 

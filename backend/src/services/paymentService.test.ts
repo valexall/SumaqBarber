@@ -3,7 +3,7 @@ import test from 'node:test';
 import { createHmac } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { matchesAmount, normalizeOrderStatus, reconcileOrder } from './paymentService';
-import { makeOrderBody, verifyWebhookSignature, safeCheckoutUrl, isTestOrder } from './mercadoPago';
+import { makeOrderBody, verifyWebhookSignature, safeCheckoutUrl, isTestOrder, createOrder, onlinePaymentsEnabled } from './mercadoPago';
 
 const id = '5e96fda3-23ce-4067-9f51-f7c7aa25af04';
 const approved = { id: 'ORDTST01TEST', external_reference: id, currency: 'PEN', total_amount: '55.00', total_paid_amount: '55.00', status: 'processed', status_detail: 'accredited', last_updated_date: '2027-01-01T12:00:00.000Z' };
@@ -27,6 +27,45 @@ test('webhook signature verifies the signed order id and request id', () => {
   assert.equal(verifyWebhookSignature(approved.id, requestId, `ts=${ts},v1=${signature}`, secret), true);
   assert.equal(verifyWebhookSignature('ORDTSTOTHER', requestId, `ts=${ts},v1=${signature}`, secret), false);
   assert.equal(verifyWebhookSignature(approved.id, requestId, 'ts=1,v1=bad', secret), false);
+});
+
+test('APP_USR credentials must belong to a test seller before any order request', async (t) => {
+  const variables = {
+    PAYMENTS_MODE: 'sandbox',
+    MERCADO_PAGO_TEST_ACCESS_TOKEN: 'APP_USR-test-seller',
+    MERCADO_PAGO_TEST_PAYER_EMAIL: 'buyer@testuser.com',
+    MERCADO_PAGO_WEBHOOK_SECRET: 'test-secret',
+    PAYMENTS_RETURN_URL: 'https://test.sumaqbarber.pe',
+  };
+  const original = Object.fromEntries(Object.keys(variables).map((key) => [key, process.env[key]]));
+  Object.assign(process.env, variables);
+  t.after(() => {
+    for (const [key, value] of Object.entries(original)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+
+  let testAccount = false;
+  let accountChecks = 0;
+  let orderRequests = 0;
+  t.mock.method(globalThis, 'fetch', async (input: string | URL | Request) => {
+    if (String(input).endsWith('/users/me')) {
+      accountChecks++;
+      return Response.json({ tags: testAccount ? ['test_user'] : [] });
+    }
+    orderRequests++;
+    return Response.json(approved);
+  });
+
+  assert.equal(onlinePaymentsEnabled(), true);
+  await assert.rejects(createOrder({}, id), /cuenta de prueba/);
+  assert.equal(orderRequests, 0);
+  testAccount = true;
+  await createOrder({}, id);
+  await createOrder({}, id);
+  assert.equal(accountChecks, 2);
+  assert.equal(orderRequests, 2);
 });
 
 function fixture(appointmentStatus = 'PENDING', paymentStatus = 'PENDING') {

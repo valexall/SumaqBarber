@@ -19,7 +19,7 @@ function sandboxConfig() {
   const email = process.env.MERCADO_PAGO_TEST_PAYER_EMAIL?.trim();
   let returnUrl: URL | undefined;
   try { returnUrl = new URL(process.env.PAYMENTS_RETURN_URL || ''); } catch { /* Configuration is optional. */ }
-  if (process.env.PAYMENTS_MODE !== 'sandbox' || !token?.startsWith('TEST-') || !secret || !email?.endsWith('@testuser.com') || returnUrl?.protocol !== 'https:') return null;
+  if (process.env.PAYMENTS_MODE !== 'sandbox' || !token || !/^(TEST|APP_USR)-/.test(token) || !secret || !email?.endsWith('@testuser.com') || returnUrl?.protocol !== 'https:') return null;
   return { token, secret, email, returnUrl };
 }
 
@@ -37,8 +37,42 @@ export class ProviderError extends HttpError {
   }
 }
 
+let sellerVerification: { token: string; promise: Promise<void> } | undefined;
+
+async function verifySandboxSeller(token: string): Promise<void> {
+  if (token.startsWith('TEST-')) return;
+  // Modern Orders sandbox credentials share their prefix with production credentials.
+  // Verify the seller's test-account tag before using an APP_USR token for any order.
+  if (sellerVerification?.token !== token) {
+    const promise = (async () => {
+      let response: Response;
+      try {
+        response = await fetch('https://api.mercadopago.com/users/me', {
+          headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+          signal: AbortSignal.timeout(10000),
+        });
+      } catch {
+        throw new HttpError(503, 'No se pudo verificar la cuenta sandbox de Mercado Pago.');
+      }
+      const account = await response.json().catch(() => null);
+      if (!response.ok || !Array.isArray(account?.tags) || !account.tags.includes('test_user')) {
+        throw new HttpError(503, 'La credencial de Mercado Pago debe pertenecer a una cuenta de prueba.');
+      }
+    })();
+    sellerVerification = { token, promise };
+  }
+  const verification = sellerVerification;
+  try {
+    await verification.promise;
+  } catch (error) {
+    if (sellerVerification === verification) sellerVerification = undefined;
+    throw error;
+  }
+}
+
 async function providerRequest(path: string, method = 'GET', body?: object, idempotencyKey?: string): Promise<ProviderOrder> {
   const { token } = configured();
+  await verifySandboxSeller(token);
   let response: Response;
   try {
     response = await fetch('https://api.mercadopago.com/v1/orders' + path, {
