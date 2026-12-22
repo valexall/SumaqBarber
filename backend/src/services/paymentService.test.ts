@@ -106,6 +106,7 @@ test('late payment after cancellation goes to refund review without reopening th
 test('provider rejection, cancellation and refunds remain separate payment states', async () => {
   assert.equal(normalizeOrderStatus({ ...approved, status: 'failed' }), 'FAILED');
   assert.equal(normalizeOrderStatus({ ...approved, status: 'canceled' }), 'CANCELED');
+  assert.equal(normalizeOrderStatus({ ...approved, status: 'expired' }), 'CANCELED');
   const f = fixture('CANCELED', 'REFUND_PENDING');
   const refunded = { ...approved, status: 'refunded', status_detail: 'refunded' };
   assert.equal((await reconcileOrder(refunded, f.client))?.status, 'REFUNDED');

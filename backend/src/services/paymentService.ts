@@ -24,7 +24,7 @@ export function normalizeOrderStatus(order: mp.ProviderOrder): PaymentStatus {
   if (order.status === 'processed' && order.status_detail === 'accredited') return 'APPROVED';
   if (order.status === 'refunded' && order.status_detail === 'refunded') return 'REFUNDED';
   if (order.status === 'failed') return 'FAILED';
-  if (order.status === 'canceled' || order.status === 'cancelled') return 'CANCELED';
+  if (['canceled', 'cancelled', 'expired'].includes(order.status)) return 'CANCELED';
   if (['created', 'processing', 'action_required'].includes(order.status)) return 'PENDING';
   return 'REVIEW';
 }
